@@ -1,0 +1,39 @@
+# 0011. Tests: node:test for unit and API, Playwright for the UI, WhatsApp simulated
+
+- **Status:** Accepted
+- **Date:** 2026-11-29
+
+## Context
+
+The app had no automated tests. Most risk is in the flows (pick → compose → release →
+publish) and in file handling; much of the logic lives in large browser scripts with a shared
+global scope ([ADR-0002](0002-no-build-step-plain-browser-scripts.md)). Real WhatsApp, Google
+Maps and LanguageTool can't be used in tests.
+
+## Decision
+
+- **Unit tests** with Node's built-in `node:test` for pure functions of the server and the
+  shared scripts.
+- **API tests** with `node:test` against a real server process started per test file, with
+  its own temporary settings folder (`WANDERPOST_HOME`), a free port (`WANDERPOST_PORT`) and a
+  copy of a small fixture trip (CC0 photos with EXIF and GPS, a 6 s video).
+- **UI tests** with Playwright Test in Chromium against the same kind of server. Outside
+  services are replaced in the browser (`page.route`): WhatsApp by a fake publisher that marks
+  posts as sent on the server, maps by a fixed picture, places and spelling by empty answers.
+- **CI** on GitHub Actions: everything on Linux; unit and API tests also on Windows.
+
+The server got only small hooks for this (environment variables, exported helpers, ffmpeg on
+Linux); its behaviour is unchanged.
+
+## Alternatives considered
+
+- **Jest or Vitest:** more features, but extra dependencies; `node:test` is enough.
+- **Splitting the browser scripts into modules first** to unit-test them: valuable, but a big
+  change; the UI tests protect the behaviour so that this can happen later (TD-02).
+
+## Consequences
+
+- `npm test` runs everything locally in about a minute; CI checks every push.
+- The publisher's interaction with the real WhatsApp Web is not covered; it is checked by hand
+  with `dryRun` ([PUBLISHING.md](../PUBLISHING.md#testing-without-posting)).
+- Front-end logic is tested through the UI only, so failures point to a flow, not a function.
