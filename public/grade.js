@@ -44,9 +44,15 @@
   function gradeId(g) {
     if (!g) return '';
     const str = [g.uw, ...(g.gains || []), ...SLIDERS.map(k => g[k])].join(',');
-    let h = 5381;
-    for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
-    return 'g' + h.toString(16);
+    // Two different 32-bit hashes (djb2 and FNV-1a): 64 bits, so two grades practically
+    // never share a LUT file name.
+    let h = 5381, f = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      h = ((h << 5) + h + c) >>> 0;
+      f = Math.imul(f ^ c, 0x01000193) >>> 0;
+    }
+    return 'g' + h.toString(16).padStart(8, '0') + f.toString(16).padStart(8, '0');
   }
 
   // A .cube 3D LUT of the grade, for ffmpeg's lut3d filter.

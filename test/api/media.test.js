@@ -58,6 +58,8 @@ test('media', async t => {
     assert.equal((await app.api('POST', '/api/favorite', { name: 'VID_20260310_152000.mp4', value: true })).status, 400);
     assert.equal((await app.api('POST', '/api/favorite', { name: '../x.jpg', value: true })).status, 400);
     assert.equal((await app.api('POST', '/api/favorite', { name: 'notes.txt', value: true })).status, 400);
+    assert.equal((await app.api('POST', '/api/favorite', { name: 'gone.jpg', value: true })).status, 404, 'no marks for files that are not there');
+    assert.equal((await app.api('POST', '/api/favorite', { name: 'gone.jpg', value: false })).status, 200, 'taking one away always works');
     assert.ok((await app.api('POST', '/api/scenes', { name: 'IMG_20260309_081200.jpg', scenes: [] })).status >= 400);
   });
 
@@ -95,4 +97,13 @@ test('media', async t => {
     const back = (await app.api('GET', '/api/posts')).data.data;
     assert.equal(back.texts['IMG_20260309_081200.jpg'].caption, 'First morning 🌴');
   });
+});
+
+test('video times follow the place, not the PC\'s time zone', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async t => {
+  // The PC is still on German time; the video was filmed on Lombok (UTC+8) with GPS.
+  const app = await startServer({ journey: true, tz: 'Europe/Berlin' });
+  t.after(() => app.stop());
+  const { data } = await app.api('GET', '/api/items');
+  const video = data.items.find(i => i.name === 'VID_20260310_152000.mp4');
+  assert.equal(video.date, '2026-03-10T15:20:00');
 });

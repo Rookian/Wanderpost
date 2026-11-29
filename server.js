@@ -3,7 +3,9 @@
 // is one folder of photos and videos; in the browser you pick photos and cut video
 // scenes for a release, arrange the posts, and the server makes the files (within
 // WhatsApp's limits) and publishes them via WhatsApp Web (publisher.js). Uses Node's
-// built-in modules, ffmpeg, and playwright-core for publishing.
+// built-in modules, ffmpeg, and playwright-core for publishing. Building blocks live in
+// lib/ (dates, files, video settings, platform, log); this file holds the state, the
+// API routes and the jobs (see docs/ARCHITECTURE.md).
 
 const http = require('http');
 const fs = require('fs');
@@ -11,7 +13,12 @@ const fsp = fs.promises;
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const { execFile, spawn } = require('child_process');
+const { spawn } = require('child_process');
+const { logOnce, logUnlessMissing } = require('./lib/log');
+const { renameRetry, writeFileAtomic, writeJsonAtomic, withLock } = require('./lib/files');
+const { stamp, stampFromDate, localStampAt, parseIso6709, validGeo, dateFromName } = require('./lib/dates');
+const { MB_BYTES, DEFAULT_LIMITS, MIN_PIECE_SECONDS, TURN_FILTER, cleanSpeed, shortSideFor, videoBitrateK, videoPieces, statusVideoFilter, statusVideoArgs } = require('./lib/video');
+const { IS_WINDOWS, reveal, run, tool, pickFolderScript } = require('./lib/platform');
 // Tests replace WhatsApp Web with a fake (test/helpers/fake-publisher.js) that runs the
 // same posting loop; normal starts always use the real publisher.
 const publisher = require(process.env.WANDERPOST_FAKE_PUBLISHER ? path.resolve(process.env.WANDERPOST_FAKE_PUBLISHER) : './publisher');
@@ -23,7 +30,11 @@ const PUBLIC_DIR = path.join(APP_DIR, 'public');
 const HOME_DIR = process.env.WANDERPOST_HOME ? path.resolve(process.env.WANDERPOST_HOME) : APP_DIR;
 const SETTINGS_FILE = path.join(HOME_DIR, 'settings.json');
 try { fs.mkdirSync(HOME_DIR, { recursive: true }); } catch { /* reported when saving */ }
-const PREVIEW_DIR = path.join(os.tmpdir(), 'media-picker-previews');
+// The WhatsApp Web sign-in. Next to the settings, so an instance with its own
+// WANDERPOST_HOME (development) is never signed in as the real account.
+const WHATSAPP_PROFILE = path.join(HOME_DIR, 'whatsapp-profile');
+// Thumbnails, playable previews and colour LUTs: a cache in the temp folder (see cleanCache).
+const PREVIEW_DIR = path.join(os.tmpdir(), 'wanderpost-previews');
 const EXPORT_DIR_NAME = 'WhatsApp';
 const FAVORITES_FILE = '_favorites.json';
 const LOVED_FILE = '_loved.json'; // ♥ favorites (photos and videos), separate from picks
@@ -82,9 +93,13 @@ function loadSettings() {
 }
 
 function saveSettings(patch) {
-  const current = loadSettings();
+  writeSettings({ ...loadSettings(), ...patch });
+}
+
+// Writes the whole settings (also for taking a key away), never over an unreadable file.
+function writeSettings(next) {
+  loadSettings();
   if (settingsProblem) { logOnce('settings not saved', new Error(settingsProblem)); return; }
-  const next = { ...current, ...patch };
   try {
     fs.mkdirSync(HOME_DIR, { recursive: true });
     const tmp = `${SETTINGS_FILE}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -120,71 +135,18 @@ function saveFolderView(folder, patch) {
 
 // ---------- ffmpeg / ffprobe ----------
 
-const toolCache = {};
 
-// Looks on PATH first, then in the places winget puts ffmpeg, so a fresh
-// install works without restarting Windows. (On Linux, where the tests run in CI,
-// the plain name on PATH.)
-function tool(name) {
-  if (toolCache[name]) return toolCache[name];
-  const exe = process.platform === 'win32' ? name + '.exe' : name;
-  const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
-  const local = process.env.LOCALAPPDATA;
-  if (local) dirs.push(path.join(local, 'Microsoft', 'WinGet', 'Links'));
-  dirs.push(APP_DIR, path.join(APP_DIR, 'ffmpeg', 'bin'));
-  for (const d of dirs) {
-    const p = path.join(d, exe);
-    if (fs.existsSync(p)) return (toolCache[name] = p);
-  }
-  if (local) {
-    const pkgs = path.join(local, 'Microsoft', 'WinGet', 'Packages');
-    try {
-      for (const pkg of fs.readdirSync(pkgs)) {
-        if (!/ffmpeg/i.test(pkg)) continue;
-        for (const sub of fs.readdirSync(path.join(pkgs, pkg))) {
-          const p = path.join(pkgs, pkg, sub, 'bin', exe);
-          if (fs.existsSync(p)) return (toolCache[name] = p);
-        }
-      }
-    } catch { /* no winget packages */ }
-  }
-  return null;
-}
 
-// For fallbacks that keep the app going: say once per kind of problem what went wrong,
-// so it can be found in the console (TD-06), without flooding it.
-const logged = new Set();
-function logOnce(context, err) {
-  const msg = `${context}: ${err && err.message ? err.message : err}`;
-  if (logged.has(msg)) return;
-  logged.add(msg);
-  console.warn(`[wanderpost] ${msg}`);
-}
 
-function run(cmd, args, opts = {}) {
-  return new Promise((resolve, reject) => {
-    execFile(cmd, args, { maxBuffer: 16 * 1024 * 1024, windowsHide: true, ...opts }, (err, stdout, stderr) => {
-      if (err) { err.stderr = stderr; reject(err); } else resolve(stdout);
-    });
-  });
-}
+
+
+
 
 // ---------- dates ----------
 
-const pad = n => String(n).padStart(2, '0');
 
-// All dates are kept as local "YYYY-MM-DDTHH:MM:SS" strings, so they sort as text
-// and group by day without time zone surprises.
-function stamp(y, mo, d, h = 0, mi = 0, s = 0) {
-  [y, mo, d, h, mi, s] = [y, mo, d, h, mi, s].map(Number);
-  if (!(y >= 1990 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h < 24 && mi < 60 && s < 60)) return null;
-  return `${y}-${pad(mo)}-${pad(d)}T${pad(h)}:${pad(mi)}:${pad(s)}`;
-}
 
-function stampFromDate(dt) {
-  if (isNaN(dt)) return null;
-  return stamp(dt.getFullYear(), dt.getMonth() + 1, dt.getDate(), dt.getHours(), dt.getMinutes(), dt.getSeconds());
-}
+
 
 // Capture date and GPS position from a JPEG's EXIF: { date, geo: { lat, lon } }.
 async function readExif(file) {
@@ -193,7 +155,7 @@ async function readExif(file) {
     const buf = Buffer.alloc(256 * 1024);
     const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
     return parseJpegExif(buf.subarray(0, bytesRead));
-  } catch {
+  } catch (err) {
     return {};
   } finally {
     await fh.close();
@@ -216,12 +178,6 @@ function parseJpegExif(b) {
   return {};
 }
 
-function validGeo(lat, lon) {
-  // 0,0 is what some cameras write when they had no GPS fix.
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
-  if (Math.abs(lat) < 1e-6 && Math.abs(lon) < 1e-6) return null;
-  return { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6 };
-}
 
 function parseTiff(t) {
   const le = t.toString('latin1', 0, 2) === 'II';
@@ -272,11 +228,6 @@ function parseTiff(t) {
   return { date, geo };
 }
 
-// ISO 6709 as phones write it in videos, e.g. "-08.4729+115.5325/" or "+37.7749-122.4194+010.000/".
-function parseIso6709(s) {
-  const m = /^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/.exec(String(s || ''));
-  return m ? validGeo(parseFloat(m[1]), parseFloat(m[2])) : null;
-}
 
 async function readVideoInfo(file) {
   const ffprobe = tool('ffprobe');
@@ -297,27 +248,58 @@ async function readVideoInfo(file) {
     const apple = tags['com.apple.quicktime.creationdate'];
     const am = apple && /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(apple);
     if (am) date = stamp(...am.slice(1));
-    if (!date && tags.creation_time) date = stampFromDate(new Date(tags.creation_time));
     const geo = parseIso6709(tags.location || tags['location-eng'] || tags['com.apple.quicktime.location.iso6709']);
+    // Other cameras store UTC: shown in the time zone of the place where the video was
+    // taken (from its GPS), else in the PC's time zone.
+    if (!date && tags.creation_time) date = localStampAt(new Date(tags.creation_time), geo);
     return { date, duration: parseFloat(fmt.duration) || null, codec, audioCodec, geo };
-  } catch {
+  } catch (err) {
     return {};
   }
 }
 
-// Phone and WhatsApp file names often carry the date, e.g. IMG_20260712_100215.jpg,
-// PXL_20260712_100215123.mp4 or IMG-20260712-WA0001.jpg.
-function dateFromName(name) {
-  let m = /(?:^|\D)(20\d{2})(\d{2})(\d{2})[_-]?(\d{2})(\d{2})(\d{2})/.exec(name);
-  if (m && stamp(...m.slice(1))) return stamp(...m.slice(1));
-  m = /(20\d{2})-(\d{2})-(\d{2})[ _](\d{2})[.\-:](\d{2})[.\-:](\d{2})/.exec(name);
-  if (m && stamp(...m.slice(1))) return stamp(...m.slice(1));
-  m = /-(20\d{2})(\d{2})(\d{2})-WA\d+/i.exec(name);
-  if (m) return stamp(...m.slice(1));
-  return null;
+
+// What was read from each file (date, place, length …), by path, size and change time.
+// Kept on disk too, so a restart doesn't run ffprobe on every video again (TD-26).
+const META_CACHE_FILE = path.join(PREVIEW_DIR, 'meta-cache.json');
+const META_CACHE_VERSION = 2;   // 2: video times in the time zone of the place
+const metaCache = new Map();
+let metaSaveTimer = null;
+try {
+  const saved = JSON.parse(fs.readFileSync(META_CACHE_FILE, 'utf8'));
+  if (saved.version === META_CACHE_VERSION) for (const [k, v] of Object.entries(saved.entries || {})) metaCache.set(k, v);
+} catch (err) { logUnlessMissing('meta cache', err); }
+
+function saveMetaCacheSoon() {
+  clearTimeout(metaSaveTimer);
+  metaSaveTimer = setTimeout(() => {
+    const entries = Object.fromEntries([...metaCache].slice(-20000));
+    fsp.mkdir(PREVIEW_DIR, { recursive: true })
+      .then(() => writeJsonAtomic(META_CACHE_FILE, { version: META_CACHE_VERSION, entries }))
+      .catch(err => logOnce('meta cache not saved', err));
+  }, 2000);
+  if (metaSaveTimer.unref) metaSaveTimer.unref();
 }
 
-const metaCache = new Map();
+// The cache in the temp folder: files not used for 30 days go, and the oldest go
+// while it is bigger than 5 GB (previews of long videos are large).
+async function cleanCache() {
+  const MAX_AGE = 30 * 864e5, MAX_BYTES = 5e9;
+  const files = [];
+  for (const name of await fsp.readdir(PREVIEW_DIR).catch(() => [])) {
+    if (name === path.basename(META_CACHE_FILE)) continue;
+    const file = path.join(PREVIEW_DIR, name);
+    const st = await fsp.stat(file).catch(() => null);
+    if (st && st.isFile()) files.push({ file, size: st.size, used: Math.max(st.atimeMs, st.mtimeMs) });
+  }
+  files.sort((a, b) => a.used - b.used);
+  let total = files.reduce((t, f) => t + f.size, 0);
+  for (const f of files) {
+    if (Date.now() - f.used < MAX_AGE && total <= MAX_BYTES) break;
+    await fsp.rm(f.file, { force: true }).catch(() => {});
+    total -= f.size;
+  }
+}
 
 async function getMeta(file, type, st) {
   const key = `${file}|${st.size}|${st.mtimeMs}`;
@@ -341,55 +323,22 @@ async function getMeta(file, type, st) {
   if (!date && (date = stampFromDate(st.mtime))) dateSource = 'file';
   const meta = { date, dateSource, duration, codec, audioCodec, geo };
   metaCache.set(key, meta);
+  if (type === 'video') saveMetaCacheSoon();
   return meta;
 }
 
 // ---------- marks (favorites and scenes) ----------
 
-// Writes a whole file through a temporary one and a rename, so a crash never leaves half
-// a file. Each write has its own temporary name. On Windows a rename can fail for a
-// moment while a virus scanner or Google Drive holds the file: it is tried again.
-async function renameRetry(from, to) {
-  for (let i = 0; ; i++) {
-    try { return await fsp.rename(from, to); } catch (err) {
-      if (i >= 8 || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) {
-        await fsp.rm(from, { force: true }).catch(() => {});
-        throw err;
-      }
-      await new Promise(r => setTimeout(r, 50 * 2 ** Math.min(i, 5)));
-    }
-  }
-}
 
-async function writeFileAtomic(file, content, encoding) {
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  await fsp.writeFile(tmp, content, encoding);
-  await renameRetry(tmp, file);
-}
 
-async function writeJsonAtomic(file, data) {
-  await writeFileAtomic(file, JSON.stringify(data, null, 2));
-}
 
-// One read-modify-write at a time per file: requests come in parallel (keys pressed
-// quickly, publishing while the user ticks a post), and the later write would otherwise
-// overwrite the earlier one.
-const fileLocks = new Map();
-function withLock(file, fn) {
-  const key = path.resolve(file).toLowerCase();
-  const prev = fileLocks.get(key) || Promise.resolve();
-  const run = prev.catch(() => {}).then(fn);
-  const tail = run.catch(() => {});
-  fileLocks.set(key, tail);
-  tail.then(() => { if (fileLocks.get(key) === tail) fileLocks.delete(key); });
-  return run;
-}
 
 async function readFavorites(folder) {
   try {
     const j = JSON.parse(await fsp.readFile(path.join(folder, FAVORITES_FILE), 'utf8'));
     return new Set(Array.isArray(j.favorites) ? j.favorites : []);
-  } catch {
+  } catch (err) {
+    logUnlessMissing('readFavorites', err);
     return new Set();
   }
 }
@@ -398,7 +347,8 @@ async function readLoved(folder) {
   try {
     const j = JSON.parse(await fsp.readFile(path.join(folder, LOVED_FILE), 'utf8'));
     return new Set(Array.isArray(j.loved) ? j.loved : []);
-  } catch {
+  } catch (err) {
+    logUnlessMissing('readLoved', err);
     return new Set();
   }
 }
@@ -409,7 +359,7 @@ async function setLovedNow(folder, name, value) {
   if (value) loved.add(name); else loved.delete(name);
   const file = path.join(folder, LOVED_FILE);
   if (loved.size === 0) await fsp.rm(file, { force: true });
-  else await writeJsonAtomic(file, { loved: [...loved].sort() });
+  else await writeJsonAtomic(file, { version: 1, loved: [...loved].sort() });
 }
 
 const setFavorite = (...a) => withLock(path.join(a[0], FAVORITES_FILE), () => setFavoriteNow(...a));
@@ -418,7 +368,7 @@ async function setFavoriteNow(folder, name, value) {
   if (value) favs.add(name); else favs.delete(name);
   const file = path.join(folder, FAVORITES_FILE);
   if (favs.size === 0) await fsp.rm(file, { force: true });
-  else await writeJsonAtomic(file, { favorites: [...favs].sort() });
+  else await writeJsonAtomic(file, { version: 1, favorites: [...favs].sort() });
 }
 
 // Turned files: 90, 180 or 270 degrees clockwise. The originals stay untouched; the
@@ -429,7 +379,8 @@ async function readRotations(folder) {
     const out = {};
     for (const [k, v] of Object.entries(j.rotations || {})) if ([90, 180, 270].includes(v)) out[k] = v;
     return out;
-  } catch {
+  } catch (err) {
+    logUnlessMissing('readRotations', err);
     return {};
   }
 }
@@ -441,7 +392,7 @@ async function setRotationNow(folder, name, deg) {
   if (d) rot[name] = d; else delete rot[name];
   const file = path.join(folder, ROTATIONS_FILE);
   if (!Object.keys(rot).length) await fsp.rm(file, { force: true });
-  else await writeJsonAtomic(file, { rotations: Object.fromEntries(Object.entries(rot).sort()) });
+  else await writeJsonAtomic(file, { version: 1, rotations: Object.fromEntries(Object.entries(rot).sort()) });
   return d;
 }
 
@@ -451,8 +402,9 @@ function cleanCrop(c) {
   if (!c || typeof c !== 'object') return null;
   const r = v => Math.round(Math.max(0, Math.min(1, Number(v) || 0)) * 10000) / 10000;
   const out = { x: r(c.x), y: r(c.y), w: r(c.w), h: r(c.h) };
-  out.w = Math.min(out.w, 1 - out.x);
-  out.h = Math.min(out.h, 1 - out.y);
+  // inside the picture, rounded again (1 - 0.8 is 0.19999999999999996 in floating point)
+  out.w = Math.round(Math.min(out.w, 1 - out.x) * 10000) / 10000;
+  out.h = Math.round(Math.min(out.h, 1 - out.y) * 10000) / 10000;
   if (out.w < 0.02 || out.h < 0.02) return null;
   if (out.x < 0.001 && out.y < 0.001 && out.w > 0.999 && out.h > 0.999) return null; // the whole picture
   return out;
@@ -464,7 +416,8 @@ async function readCrops(folder) {
     const out = {};
     for (const [k, v] of Object.entries(j.crops || {})) { const c = cleanCrop(v); if (c) out[k] = c; }
     return out;
-  } catch {
+  } catch (err) {
+    logUnlessMissing('readCrops', err);
     return {};
   }
 }
@@ -476,7 +429,7 @@ async function setCropNow(folder, name, crop) {
   if (c) all[name] = c; else delete all[name];
   const file = path.join(folder, CROPS_FILE);
   if (!Object.keys(all).length) await fsp.rm(file, { force: true });
-  else await writeJsonAtomic(file, { crops: Object.fromEntries(Object.entries(all).sort()) });
+  else await writeJsonAtomic(file, { version: 1, crops: Object.fromEntries(Object.entries(all).sort()) });
   return c;
 }
 
@@ -490,7 +443,8 @@ async function readGrades(folder) {
     const out = {};
     for (const [k, v] of Object.entries(j.grades || {})) { const g = Grade.cleanGrade(v); if (g) out[k] = g; }
     return out;
-  } catch {
+  } catch (err) {
+    logUnlessMissing('readGrades', err);
     return {};
   }
 }
@@ -502,7 +456,7 @@ async function setGradeNow(folder, name, grade) {
   if (g) all[name] = g; else delete all[name];
   const file = path.join(folder, GRADES_FILE);
   if (!Object.keys(all).length) await fsp.rm(file, { force: true });
-  else await writeJsonAtomic(file, { grades: Object.fromEntries(Object.entries(all).sort()) });
+  else await writeJsonAtomic(file, { version: 1, grades: Object.fromEntries(Object.entries(all).sort()) });
   return g;
 }
 
@@ -513,7 +467,7 @@ async function gradeLutFile(grade) {
   await fsp.mkdir(PREVIEW_DIR, { recursive: true });
   const name = `grade-${Grade.gradeId(grade)}.cube`;
   const file = path.join(PREVIEW_DIR, name);
-  if (!fs.existsSync(file)) await fsp.writeFile(file, Grade.gradeCube(grade));
+  if (!fs.existsSync(file)) await writeFileAtomic(file, Grade.gradeCube(grade));
   return name;
 }
 
@@ -524,7 +478,8 @@ async function readThumbTimes(folder) {
     const out = {};
     for (const [k, v] of Object.entries(j.thumbs || {})) if (Number.isFinite(v) && v >= 0) out[k] = v;
     return out;
-  } catch {
+  } catch (err) {
+    logUnlessMissing('readThumbTimes', err);
     return {};
   }
 }
@@ -536,7 +491,7 @@ async function setThumbTimeNow(folder, name, t) {
   if (v == null) delete all[name]; else all[name] = v;
   const file = path.join(folder, THUMBS_FILE);
   if (!Object.keys(all).length) await fsp.rm(file, { force: true });
-  else await writeJsonAtomic(file, { thumbs: Object.fromEntries(Object.entries(all).sort()) });
+  else await writeJsonAtomic(file, { version: 1, thumbs: Object.fromEntries(Object.entries(all).sort()) });
   return v;
 }
 
@@ -546,14 +501,12 @@ async function readScenes(videoFile) {
     return (Array.isArray(j.scenes) ? j.scenes : [])
       .filter(s => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start)
       .map(s => (cleanSpeed(s.speed) < 1 ? { start: s.start, end: s.end, speed: cleanSpeed(s.speed) } : { start: s.start, end: s.end }));
-  } catch {
+  } catch (err) {
+    logUnlessMissing('readScenes', err);
     return [];
   }
 }
 
-// Slow motion: a scene can play at 3/4, 1/2 or 1/4 speed (1 = normal, not stored).
-const SPEEDS = [1, 0.75, 0.5, 0.25];
-const cleanSpeed = v => (SPEEDS.includes(Number(v)) ? Number(v) : 1);
 
 const writeScenes = (videoFile, scenes) => withLock(videoFile + CUTS_SUFFIX, () => writeScenesNow(videoFile, scenes));
 async function writeScenesNow(videoFile, scenes) {
@@ -566,7 +519,7 @@ async function writeScenesNow(videoFile, scenes) {
     .filter(s => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start)
     .sort((a, b) => a.start - b.start);
   if (clean.length === 0) await fsp.rm(videoFile + CUTS_SUFFIX, { force: true });
-  else await writeJsonAtomic(videoFile + CUTS_SUFFIX, { video: path.basename(videoFile), scenes: clean });
+  else await writeJsonAtomic(videoFile + CUTS_SUFFIX, { version: 1, video: path.basename(videoFile), scenes: clean });
   return clean;
 }
 
@@ -800,7 +753,7 @@ function parseAnimals(text) {
 }
 
 async function readSpecies(folder) {
-  try { return JSON.parse(await fsp.readFile(path.join(folder, SPECIES_FILE), 'utf8')); } catch { return {}; }
+  try { return JSON.parse(await fsp.readFile(path.join(folder, SPECIES_FILE), 'utf8')); } catch (err) { logUnlessMissing('readSpecies', err); return {}; }
 }
 
 const speciesKey = (name, t) => (mediaType(name) === 'video' ? `${name}@${(Math.round(t * 10) / 10).toFixed(1)}` : name);
@@ -866,7 +819,7 @@ let placeQueue = Promise.resolve();
 let lastPlaceAt = 0;
 
 function loadPlaces() {
-  try { return JSON.parse(fs.readFileSync(PLACES_FILE, 'utf8')); } catch { return {}; }
+  try { return JSON.parse(fs.readFileSync(PLACES_FILE, 'utf8')); } catch (err) { logUnlessMissing('places cache', err); return {}; }
 }
 
 const googleKey = () => loadSettings().googleMapsKey || null;
@@ -935,7 +888,23 @@ async function googlePlace(lat, lon, apiKey) {
 
 // The other direction: a place name typed by the user ("Nusa Penida") -> coordinates,
 // for day intros of days without any location in the files.
-async function findPlace(q) {
+// A place the user types: in the same queue as the other look-ups (OpenStreetMap allows
+// one request per second), and remembered for this session.
+const foundPlaces = new Map();
+function findPlace(q) {
+  const key = String(q).trim().toLowerCase();
+  if (foundPlaces.has(key)) return Promise.resolve(foundPlaces.get(key));
+  const job = placeQueue.then(async () => {
+    const place = await findPlaceNow(q);
+    if (!googleKey()) await new Promise(res => setTimeout(res, 1100));
+    foundPlaces.set(key, place);
+    return place;
+  });
+  placeQueue = job.catch(() => {});
+  return job;
+}
+
+async function findPlaceNow(q) {
   const apiKey = googleKey();
   let res;
   try {
@@ -969,7 +938,7 @@ function lookupPlace(lat, lon) {
     const place = { ...(apiKey ? await googlePlace(lat, lon, apiKey) : await osmPlace(lat, lon)), source: apiKey ? 'google' : 'osm' };
     const all = loadPlaces();
     all[key] = place;
-    fs.writeFileSync(PLACES_FILE, JSON.stringify(all, null, 2));
+    await writeJsonAtomic(PLACES_FILE, all);
     return place;
   });
   placeQueue = job.catch(() => {});
@@ -1116,7 +1085,7 @@ function lookupNearby(lat, lon) {
     const result = { sights, towns, sources: [google && google.length ? 'google' : null, osm.err ? null : 'osm'].filter(Boolean) };
     const all = loadPlaces();
     all[key] = result;
-    fs.writeFileSync(PLACES_FILE, JSON.stringify(all, null, 2));
+    await writeJsonAtomic(PLACES_FILE, all);
     return result;
   });
   nearbyQueue = job.catch(() => {});
@@ -1176,7 +1145,8 @@ async function readPosts(folder) {
   try {
     const j = JSON.parse(await fsp.readFile(path.join(folder, POSTS_FILE), 'utf8'));
     return j && typeof j === 'object' ? j : null;
-  } catch {
+  } catch (err) {
+    logUnlessMissing('readPosts', err);
     return null;
   }
 }
@@ -1231,20 +1201,9 @@ const RELEASES_DIR_NAME = 'Releases';
 const RELEASE_FILE = 'release.json';
 const RELEASE_RE = /^\d{4}-\d{2}-\d{2} release \d{1,3}$/;
 const PART_RE = /^part (\d{1,3}) of (\d{1,3})$/;
-// WhatsApp Status limits (WhatsApp Help Center, where it is clear; otherwise the
-// safer value). Can be overridden with "releaseLimits" in settings.json.
-const DEFAULT_LIMITS = {
-  maxVideoSeconds: 90,   // Status shows only the first 90 s
-  maxVideoMB: 9.9,       // WhatsApp Web takes Status videos up to about 10 MB (tested); see MB_BYTES
-  maxVideoSide: 1920,    // longest side of very wide or tall videos
-  maxVideoShort: 720,    // 720p: WhatsApp shows Status videos at most at 720p (no HD for status)
-  maxImageSide: 2560,    // longest side of photos
-};
 const releaseLimits = () => ({ ...DEFAULT_LIMITS, ...(loadSettings().releaseLimits || {}) });
-// Video size limits count 1 MB = 1,000,000 bytes, so 9.9 MB stays under "10 MB"
-// however WhatsApp (or the browser upload) counts it.
-const MB_BYTES = 1000 * 1000;
-const releasesDir = () => path.join(currentFolder, EXPORT_DIR_NAME, RELEASES_DIR_NAME);
+const releasesDirOf = folder => path.join(folder, EXPORT_DIR_NAME, RELEASES_DIR_NAME);
+const releasesDir = () => releasesDirOf(currentFolder);
 
 function releaseDir(release, part) {
   if (!RELEASE_RE.test(String(release || ''))) throw Object.assign(new Error('Invalid release name'), { code: 400 });
@@ -1291,9 +1250,9 @@ async function videoFps(file) {
   if (!ffprobe) return null;
   try {
     const out = await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0', file]);
-    const [a, b] = out.trim().split(/[\/,\s]/).map(Number);
+    const [a, b] = out.trim().split(/[/,\s]/).map(Number);
     return a && b ? a / b : a || null;
-  } catch {
+  } catch (err) {
     return null;
   }
 }
@@ -1341,6 +1300,24 @@ async function listReleases() {
 }
 
 // Marks files of one part as sent (with the time) or not sent.
+// How the last publishing ended (why it stopped, which post), kept on disk so the page
+// can still explain it after the server was restarted.
+const LAST_PUBLISH_FILE = path.join(HOME_DIR, 'last-publish.json');
+function saveLastPublish(job) {
+  if (job.dryRun) return;
+  writeJsonAtomic(LAST_PUBLISH_FILE, { folder: currentFolder, job }).catch(err => logOnce('last publish not saved', err));
+}
+function lastPublishOutcome() {
+  try {
+    const { folder, job } = JSON.parse(fs.readFileSync(LAST_PUBLISH_FILE, 'utf8'));
+    // only an interrupted run is worth explaining; a finished one is visible in the release
+    return currentFolder && sameFolder(folder, currentFolder) && job && !job.running && (job.error || job.stopped) ? job : null;
+  } catch (err) {
+    logUnlessMissing('lastPublishOutcome', err);
+    return null;
+  }
+}
+
 // Changes the manifest of one part under its lock, then the release's overview.
 async function updateManifest(release, part, change) {
   const file = path.join(releaseDir(release, part), RELEASE_FILE);
@@ -1371,6 +1348,7 @@ const writeReleaseOverview = release => withLock(path.join(releaseDir(release), 
 async function writeReleaseOverviewNow(release) {
   const r = await readRelease(release);
   const overview = {
+    // "media-picker-…": the format's id from the app's first name; kept, so older releases stay readable.
     kind: 'media-picker-release-overview', version: 1, release, created: r.created, parts: r.partsTotal,
     partsPresent: r.parts.map(p => ({
       part: p.part, posts: p.items.length,
@@ -1383,26 +1361,72 @@ async function writeReleaseOverviewNow(release) {
 
 // Already rendered video from an earlier release with the same name (e.g. the scene
 // was released before), usable as is if it fits the limits and has the right length.
-async function findReusableVideo(base, seconds, limits) {
-  const re = new RegExp(`^\\d{2,3}_${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.mp4$`, 'i');
-  const roots = [releasesDir()];
-  for (const root of roots) {
-    for (const sub of await fsp.readdir(root).catch(() => [])) {
-      const dirs = [path.join(root, sub)];
-      for (const p of await fsp.readdir(dirs[0]).catch(() => [])) if (PART_RE.test(p)) dirs.push(path.join(dirs[0], p));
-      for (const d of dirs) {
-        for (const f of await fsp.readdir(d).catch(() => [])) {
-          if (!re.test(f)) continue;
-          const file = path.join(d, f);
-          const info = await probeFile(file);
-          const fits = info.codec === 'h264' && info.size <= limits.maxVideoMB * MB_BYTES &&
-            Math.max(info.width || 1e9, info.height || 1e9) <= limits.maxVideoSide &&
-            Math.min(info.width || 1e9, info.height || 1e9) <= (limits.maxVideoShort || 1e9) &&
-            info.duration && Math.abs(info.duration - seconds) < 0.3;
-          if (fits) return file;
-        }
-      }
-    }
+// How a scene of a video looks in its status clip: the turn, crop and colours come from
+// the folder's own lists (next to the video), not from the page.
+async function videoLook(src, { start, end, speed = 1 }, limits) {
+  const folder = path.dirname(src), name = path.basename(src);
+  const rotate = (await readRotations(folder))[name] || 0;
+  const grade = (await readGrades(folder))[name] || null;
+  const crop = (await readCrops(folder))[name] || null;
+  speed = cleanSpeed(speed);
+  return { rotate, grade, crop, speed, recipe: renderRecipe({ source: name, start, end, speed, rotate, crop, grade, limits }) };
+}
+
+// Makes the status clip of one scene: encodes, checks the size, and tries again with a
+// lower bitrate if it is still too big. Used by the server and by tools/shrink-part.js.
+async function renderStatusVideo(src, scene, out, limits) {
+  const ffmpeg = tool('ffmpeg');
+  if (!ffmpeg) throw new Error('ffmpeg is not installed');
+  const { start, end } = scene;
+  const { rotate, grade, crop, speed, recipe } = await videoLook(src, scene, limits);
+  const seconds = (end - start) / speed; // length of the finished clip
+  const audio = speed < 1 ? await hasAudio(src) : true;
+  const lut = grade ? await gradeLutFile(grade) : null;
+  const fps = await videoFps(src);
+  let kbps = videoBitrateK(seconds, limits), size;
+  for (let attempt = 1; ; attempt++) {
+    await run(ffmpeg, statusVideoArgs(src, start, end, out, limits, kbps, rotate, speed, audio, lut, crop, fps), lut ? { cwd: PREVIEW_DIR } : {});
+    size = (await fsp.stat(out)).size;
+    if (size <= limits.maxVideoMB * MB_BYTES) break;
+    if (attempt >= 3) throw new Error(`still ${(size / MB_BYTES).toFixed(1)} MB after 3 tries (limit ${limits.maxVideoMB} MB)`);
+    kbps = Math.floor(kbps * 0.7);
+  }
+  const root = releasesDirOf(path.dirname(src));
+  if (path.resolve(out).startsWith(path.resolve(root) + path.sep)) await recordRender(out, recipe, root);
+  return { size, kbps };
+}
+
+// Every rendered video clip is listed in WhatsApp/Releases/_renders.json with exactly how
+// it was made. A clip is copied instead of rendered again only when all of that matches
+// (same video, scene, speed, turn, crop, colours and limits) and it still fits the size
+// limit. Clips from before this list are never reused.
+const RENDERS_FILE = '_renders.json';
+const renderRecipe = r => JSON.stringify({
+  source: r.source, start: Math.round(r.start * 100) / 100, end: Math.round(r.end * 100) / 100, speed: r.speed,
+  rotate: r.rotate || 0, crop: r.crop || null, grade: r.grade ? Grade.gradeId(r.grade) : null,
+  limits: r.limits,
+});
+
+async function readRenders(root = releasesDir()) {
+  try { return JSON.parse(await fsp.readFile(path.join(root, RENDERS_FILE), 'utf8')); } catch (err) { logUnlessMissing('render list', err); return {}; }
+}
+
+async function recordRender(out, recipe, root = releasesDir()) {
+  const file = path.join(root, RENDERS_FILE);
+  await withLock(file, async () => {
+    const all = await readRenders(root);
+    all[path.relative(root, out).split(path.sep).join('/')] = recipe;
+    await writeJsonAtomic(file, all);
+  }).catch(err => logOnce('render list not saved', err));
+}
+
+async function findReusableVideo(recipe, limits) {
+  const all = await readRenders();
+  for (const [rel, made] of Object.entries(all)) {
+    if (made !== recipe) continue;
+    const file = path.join(releasesDir(), ...rel.split('/'));
+    const st = await fsp.stat(file).catch(() => null);
+    if (st && st.size <= limits.maxVideoMB * MB_BYTES) return file;
   }
   return null;
 }
@@ -1415,37 +1439,10 @@ function dataUrlBuffer(dataUrl, mime) {
   return Buffer.from(dataUrl.slice(prefix.length), 'base64');
 }
 
-// Highest video bitrate (kbit/s) that keeps a clip of this length under the size
-// limit, leaving room for audio; capped at 8 Mbit/s, which is plenty for 720p.
-function videoBitrateK(seconds, limits) {
-  const bits = limits.maxVideoMB * MB_BYTES * 8 * 0.92;
-  return Math.max(500, Math.min(8000, Math.floor(bits / 1000 / Math.max(1, seconds)) - 160));
-}
 
-// A video post within the limits: H.264/AAC MP4, longest side at most maxVideoSide
-// (never enlarged), bitrate capped so the file stays under maxVideoMB.
-// The scene in its original format; WhatsApp fits it to the screen.
-const TURN_FILTER = { 90: 'transpose=1,', 180: 'hflip,vflip,', 270: 'transpose=2,' };
 
-// atempo works between 0.5 and 2, so 1/4 speed is two steps of 1/2.
-const ATEMPO = { 0.75: 'atempo=0.75', 0.5: 'atempo=0.5', 0.25: 'atempo=0.5,atempo=0.5' };
 
-// The shorter side is at most 720 px (maxVideoShort): WhatsApp has no HD for Status,
-// so more pixels would only cost bits. Under 1.2 Mbit/s it is 480 px.
-const shortSideFor = (kbps, limits) => (kbps < 1200 ? Math.min(480, limits.maxVideoShort || 480) : limits.maxVideoShort || 0);
 
-// The picture part of a status video: turned, cropped, slowed down, at most 30 frames
-// per second (60 fps costs twice the bits for little gain on a phone), scaled down.
-// fps: frame rate of the original, if known.
-function statusVideoFilter(limits, kbps, rotate, speed, crop, fps) {
-  const side = limits.maxVideoSide;
-  const short = shortSideFor(kbps, limits);
-  const keep = `scale='min(iw,${side})':'min(ih,${side})':force_original_aspect_ratio=decrease:force_divisible_by=2` +
-    (short ? `,scale='if(gt(iw,ih),-2,min(iw,${short}))':'if(gt(iw,ih),min(ih,${short}),-2)'` : '');
-  const slow = (speed < 1 ? `setpts=PTS/${speed},` : '') + (fps && fps * speed > 31 ? 'fps=30,' : '');
-  const cut = crop ? `crop=trunc(iw*${crop.w}/2)*2:trunc(ih*${crop.h}/2)*2:trunc(iw*${crop.x}):trunc(ih*${crop.y}),` : '';
-  return `${TURN_FILTER[rotate] || ''}${cut}${slow}${keep}`;
-}
 
 // How many kbit/s a scene needs to look good: two short samples are encoded at
 // constant quality, without a size limit, and measured. Calm pictures need little,
@@ -1474,35 +1471,7 @@ async function videoNeedK(src, start, end, limits, rotate, speed, crop, fps) {
   return need;
 }
 
-// Into how many posts a scene goes. At least what the 90 s limit asks for; more when
-// the size limit leaves it too few bits to look good (up to about 7 Mbit/s is aimed
-// for), as long as every piece stays at least 5 s long.
-const MIN_PIECE_SECONDS = 5;
-function videoPieces(seconds, needK, limits) {
-  let k = Math.ceil(seconds / limits.maxVideoSeconds);
-  if (!needK) return k;
-  const target = Math.min(needK * 0.9, 7000);
-  while (videoBitrateK(seconds / k, limits) < target && seconds / (k + 1) >= MIN_PIECE_SECONDS) k++;
-  return k;
-}
 
-function statusVideoArgs(src, start, end, out, limits, kbps, rotate = 0, speed = 1, audio = true, lut = null, crop = null, fps = null) {
-  const picture = statusVideoFilter(limits, kbps, rotate, speed, crop, fps);
-  // lut: the colour grade as a .cube file name (see gradeLutFile), applied to the scaled picture.
-  // crop: fractions of the turned picture; even sizes, as H.264 needs them.
-  let graph = `[0:v]${picture}${lut ? `,lut3d=file=${lut}` : ''},setsar=1,format=yuv420p[v]`;
-  let audioMap = ['-map', '0:a:0?'];
-  // Slowed down: the sound is stretched too (same pitch), so it stays in sync.
-  if (speed < 1 && audio) {
-    graph += `;[0:a:0]${ATEMPO[speed]}[a]`;
-    audioMap = ['-map', '[a]'];
-  }
-  return ['-y', '-v', 'error', '-ss', String(start), '-t', String(end - start), '-i', src,
-    '-filter_complex', graph,
-    '-map', '[v]', ...audioMap, '-map_metadata', '0',
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', '21', '-maxrate', `${kbps}k`, '-bufsize', `${kbps * 2}k`,
-    '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out];
-}
 
 // ---------- sent scenes in original quality ----------
 
@@ -1541,7 +1510,8 @@ async function readExported(folder) {
   try {
     const j = JSON.parse(await fsp.readFile(path.join(folder, EXPORTED_FILE), 'utf8'));
     return j.scenes && typeof j.scenes === 'object' ? j.scenes : {};
-  } catch {
+  } catch (err) {
+    logUnlessMissing('readExported', err);
     return {};
   }
 }
@@ -1587,7 +1557,7 @@ async function freeBytes(dir) {
   try {
     const s = await fsp.statfs(dir);
     return s.bavail * s.bsize;
-  } catch {
+  } catch (err) {
     return null;
   }
 }
@@ -1686,36 +1656,9 @@ function startOriginalsExport(dest, scenes, again = false) {
 
 let pickJob = null;
 
-// Windows won't let a background process put a window in front of the browser,
-// so the dialog gets an invisible always-on-top owner; owned windows stay above
-// their owner. Only one dialog at a time: repeated clicks wait for the same one.
-// The folder dialog runs in PowerShell. The start folder and the description are handed
-// over in environment variables, never written into the script: PowerShell treats
-// typographic quotes (’) as quotes too, so escaping can't make a path safe.
-function pickFolderScript() {
-  return [
-    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-    'Add-Type -AssemblyName System.Windows.Forms, System.Drawing',
-    '$d = New-Object System.Windows.Forms.FolderBrowserDialog',
-    '$d.Description = $env:WP_PICK_DESCRIPTION',
-    '$d.ShowNewFolderButton = $env:WP_PICK_NEW -eq "1"',
-    'if ($env:WP_PICK_START) { $d.SelectedPath = $env:WP_PICK_START }',
-    '$owner = New-Object System.Windows.Forms.Form',
-    '$owner.TopMost = $true',
-    '$owner.ShowInTaskbar = $false',
-    "$owner.FormBorderStyle = 'None'",
-    "$owner.StartPosition = 'CenterScreen'",
-    '$owner.Size = New-Object System.Drawing.Size(1, 1)',
-    '$owner.Opacity = 0',
-    '$owner.Show()',
-    '$owner.Activate()',
-    "$picked = if ($d.ShowDialog($owner) -eq 'OK') { $d.SelectedPath }",
-    '$owner.Close()',
-    '$picked',
-  ].join('; ');
-}
 
 function pickFolder(start, description = 'Choose a folder with photos and videos', newFolder = false) {
+  if (!IS_WINDOWS) return Promise.reject(Object.assign(new Error('The folder dialog needs Windows; paste the folder path instead.'), { code: 400 }));
   if (pickJob) return pickJob;
   const from = start || currentFolder;
   const env = { ...process.env, WP_PICK_DESCRIPTION: String(description), WP_PICK_NEW: newFolder ? '1' : '0', WP_PICK_START: from ? String(from) : '' };
@@ -1758,11 +1701,15 @@ function readBody(req) {
   });
 }
 
-// Only plain file names inside the open folder are served or changed.
-function fileInFolder(name) {
+// Only plain file names inside the open folder are served or changed. A mark (pick,
+// turn, crop …) is only set for a file that is there; taking one away works for a file
+// that is gone too, so stray entries can be cleaned up.
+function fileInFolder(name, { mustExist = false } = {}) {
   if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
   if (!name || name !== path.basename(name) || !mediaType(name)) throw Object.assign(new Error('Invalid file name'), { code: 400 });
-  return path.join(currentFolder, name);
+  const file = path.join(currentFolder, name);
+  if (mustExist && !fs.existsSync(file)) throw Object.assign(new Error(`${name} is not in the folder (any more)`), { code: 404 });
+  return file;
 }
 
 async function serveFile(req, res, file, type) {
@@ -2000,22 +1947,22 @@ const routes = {
     return { ok: true };
   },
   'POST /api/favorite': async body => {
-    const file = fileInFolder(body.name);
+    const file = fileInFolder(body.name, { mustExist: !!body.value });
     if (mediaType(body.name) !== 'image') throw Object.assign(new Error('Only images can be favorites'), { code: 400 });
     await setFavorite(currentFolder, path.basename(file), !!body.value);
     return { ok: true };
   },
   'POST /api/love': async body => {
-    const file = fileInFolder(body.name);
+    const file = fileInFolder(body.name, { mustExist: !!body.value });
     await setLoved(currentFolder, path.basename(file), !!body.value);
     return { ok: true };
   },
   'POST /api/crop': async body => {
-    const file = fileInFolder(body.name);
+    const file = fileInFolder(body.name, { mustExist: !!body.crop });
     return { crop: await setCrop(currentFolder, path.basename(file), body.crop) };
   },
   'POST /api/grade': async body => {
-    const file = fileInFolder(body.name);
+    const file = fileInFolder(body.name, { mustExist: !!body.grade });
     return { grade: await setGrade(currentFolder, path.basename(file), body.grade) };
   },
   // "Auto": the AI model looks at the picture and proposes slider values.
@@ -2034,16 +1981,16 @@ const routes = {
       note: String(j.note || '').replace(/\s+/g, ' ').trim().slice(0, 160) } };
   },
   'POST /api/thumb-time': async body => {
-    const file = fileInFolder(body.name);
+    const file = fileInFolder(body.name, { mustExist: body.t != null });
     if (mediaType(body.name) !== 'video') throw Object.assign(new Error('Only videos have a thumbnail frame'), { code: 400 });
     return { t: await setThumbTime(currentFolder, path.basename(file), body.t == null ? NaN : Number(body.t)) };
   },
   'POST /api/rotate': async body => {
-    const file = fileInFolder(body.name);
+    const file = fileInFolder(body.name, { mustExist: !!Number(body.value) });
     return { rotate: await setRotation(currentFolder, path.basename(file), body.value) };
   },
   'POST /api/scenes': async body => {
-    const file = fileInFolder(body.name);
+    const file = fileInFolder(body.name, { mustExist: Array.isArray(body.scenes) && body.scenes.length > 0 });
     if (mediaType(body.name) !== 'video') throw Object.assign(new Error('Scenes need a video'), { code: 400 });
     return { scenes: await writeScenes(file, Array.isArray(body.scenes) ? body.scenes : []) };
   },
@@ -2081,14 +2028,14 @@ const routes = {
   },
   'POST /api/originals/reveal': async () => {
     const dir = originalsJob ? originalsJob.dest : currentFolder && exportDest(currentFolder);
-    if (dir) spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref();
+    if (dir) reveal(dir);
     return { ok: true };
   },
   'POST /api/reveal': async body => {
     const dir = body.release && currentFolder ? releaseDir(body.release, body.part || null)
       : body.releases && currentFolder ? releasesDir()
         : currentFolder;
-    if (dir) spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref();
+    if (dir) reveal(dir);
     return { ok: true };
   },
   'GET /api/posts': async () => ({ data: currentFolder ? await readPosts(currentFolder) : null }),
@@ -2132,7 +2079,7 @@ const routes = {
     if (!key) {
       const s = loadSettings();
       delete s.googleMapsKey;
-      fs.writeFileSync(SETTINGS_FILE, JSON.stringify(s, null, 2));
+      writeSettings(s);
       return { saved: false };
     }
     if (!/^[A-Za-z0-9_-]{30,60}$/.test(key)) throw Object.assign(new Error('That does not look like a Google API key (it usually starts with "AIza" and has 39 characters).'), { code: 400 });
@@ -2150,7 +2097,7 @@ const routes = {
     const s = loadSettings();
     if (body.remove) {
       delete s.aiKey; delete s.aiProvider; delete s.aiModel;
-      fs.writeFileSync(SETTINGS_FILE, JSON.stringify(s, null, 2));
+      writeSettings(s);
       return { saved: false };
     }
     const provider = String(body.provider || '');
@@ -2256,11 +2203,11 @@ const routes = {
     browser: publisher.findBrowser() ? 'found' : 'missing',
     login: await publisher.loginState(),
     lastDialog: publisher.lastDialogText(),
-    job: publishJob,
+    job: publishJob || lastPublishOutcome(),
   }),
   // Opens (or brings to the front) the WhatsApp Web window.
   'POST /api/publish/open': async () => {
-    await publisher.open(path.join(APP_DIR, 'whatsapp-profile'));
+    await publisher.open(WHATSAPP_PROFILE);
     return { login: await publisher.loginState() };
   },
   // Development aid: reads WhatsApp Web's text status editor without sending.
@@ -2329,6 +2276,7 @@ const routes = {
         job.current = null;
         job.note = null;
         job.finished = stampFromDate(new Date());
+        saveLastPublish(job);
       }
     })();
     return { job };
@@ -2340,7 +2288,7 @@ const routes = {
   },
   'POST /api/posts/image': async body => {
     if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
-    await fsp.writeFile(statusFile(body, body.file, '.jpg'), dataUrlBuffer(body.data, 'image/jpeg'));
+    await writeFileAtomic(statusFile(body, body.file, '.jpg'), dataUrlBuffer(body.data, 'image/jpeg'));
     return { ok: true };
   },
   // Video posts can take minutes (4K drone footage). The request only starts a job
@@ -2361,35 +2309,19 @@ const routes = {
     const job = { out, done: false, error: null, reused: null, started: Date.now() };
     videoJobs.set(id, job);
     const limits = releaseLimits();
-    // The turn comes from the folder's own list, not from the page.
-    const rotate = (await readRotations(currentFolder))[path.basename(src)] || 0;
     const speed = cleanSpeed(body.speed);
-    const seconds = (end - start) / speed; // length of the finished clip
-    const audio = speed < 1 ? await hasAudio(src) : true;
-    const grade = (await readGrades(currentFolder))[path.basename(src)] || null;
-    const lut = grade ? await gradeLutFile(grade) : null;
-    const crop = (await readCrops(currentFolder))[path.basename(src)] || null;
-    const fps = await videoFps(src);
     (async () => {
       try {
-        // Already rendered earlier and within the limits: copy instead of rendering again
-        // (not for turned videos: an older clip may not be turned the same way).
-        const reuse = body.reuseBase && !rotate && speed === 1 && !grade && !crop ? await findReusableVideo(String(body.reuseBase), seconds, limits) : null;
-        if (reuse) {
+        // Rendered earlier in exactly the same way: copy instead of rendering again.
+        const { recipe } = await videoLook(src, { start, end, speed }, limits);
+        const reuse = body.reuseBase ? await findReusableVideo(recipe, limits) : null;
+        if (reuse && path.resolve(reuse) !== path.resolve(out)) {
           await fsp.copyFile(reuse, out);
+          await recordRender(out, recipe);
           job.reused = path.relative(currentFolder, reuse);
           return;
         }
-        // Encode, then check the size; if a clip still ends up too big, try again
-        // with a lower bitrate.
-        let kbps = videoBitrateK(seconds, limits);
-        for (let attempt = 1; ; attempt++) {
-          await run(ffmpeg, statusVideoArgs(src, start, end, out, limits, kbps, rotate, speed, audio, lut, crop, fps), lut ? { cwd: PREVIEW_DIR } : {});
-          const size = (await fsp.stat(out)).size;
-          if (size <= limits.maxVideoMB * MB_BYTES) break;
-          if (attempt >= 3) throw new Error(`still ${(size / MB_BYTES).toFixed(1)} MB after 3 tries (limit ${limits.maxVideoMB} MB)`);
-          kbps = Math.floor(kbps * 0.7);
-        }
+        await renderStatusVideo(src, { start, end, speed }, out, limits);
       } catch (err) {
         job.error = (err.stderr || err.message || '').trim().split('\n').pop() || 'ffmpeg failed';
       } finally {
@@ -2402,6 +2334,7 @@ const routes = {
   // Into how many posts each scene should go so it looks good within the size limit.
   // scenes: [{ id, source, start, end, speed }] -> { pieces: { id: n } }
   'POST /api/posts/video-pieces': async body => {
+    if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
     const limits = releaseLimits();
     const rotations = await readRotations(currentFolder), crops = await readCrops(currentFolder);
     const pieces = {};
@@ -2442,7 +2375,7 @@ const routes = {
     if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
     const file = path.join(outDir(body), 'captions.txt');
     const text = String(body.text || '');
-    if (text.trim()) await fsp.writeFile(file, '﻿' + text.replace(/\r?\n/g, '\r\n'), 'utf8');
+    if (text.trim()) await writeFileAtomic(file, '﻿' + text.replace(/\r?\n/g, '\r\n'), 'utf8');
     else await fsp.rm(file, { force: true });
     return { ok: true };
   },
@@ -2556,11 +2489,12 @@ function watchApp() {
   const wantRestart = () => { clearTimeout(serverTimer); serverTimer = setTimeout(() => { restartWanted = true; }, 800); };
   try {
     fs.watch(PUBLIC_DIR, (event, name) => {
-      if (String(name || '') === 'grade.js') wantRestart(); // the server uses it too
+      if (['grade.js', 'textsplit.js'].includes(String(name || ''))) wantRestart(); // the server and publisher use them too
       clearTimeout(pageTimer);
       pageTimer = setTimeout(() => { pageVersion++; }, 500);
     });
     fs.watch(APP_DIR, (event, name) => { if (['server.js', 'publisher.js'].includes(String(name || ''))) wantRestart(); });
+    fs.watch(path.join(APP_DIR, 'lib'), (event, name) => { if (String(name || '').endsWith('.js')) wantRestart(); });
   } catch { /* not watchable: restart by hand as before */ }
   if (process.argv.includes('--child')) setInterval(tryRestart, 2000);
 }
@@ -2569,10 +2503,13 @@ async function tryRestart() {
   if (!restartWanted || restarting) return;
   if (publishJob && publishJob.running) return;
   for (const j of videoJobs.values()) if (!j.done) return;
-  if (identifyJobs.size || previewJobs.size) return;
+  if (identifyJobs.size || previewJobs.size || thumbJobs.size) return;
+  if (originalsJob && originalsJob.running) return;
   restarting = true;
   try {
-    for (const f of ['server.js', 'publisher.js', path.join('public', 'grade.js')]) await run(process.execPath, ['--check', path.join(APP_DIR, f)]);
+    const files = ['server.js', 'publisher.js', path.join('public', 'grade.js'), path.join('public', 'textsplit.js'),
+      ...fs.readdirSync(path.join(APP_DIR, 'lib')).filter(f => f.endsWith('.js')).map(f => path.join('lib', f))];
+    for (const f of files) await run(process.execPath, ['--check', path.join(APP_DIR, f)]);
   } catch {
     console.log('A changed file has an error: staying on the running version until it changes again.');
     restartWanted = false;
@@ -2586,18 +2523,48 @@ async function tryRestart() {
 
 // Started normally, this process only looks after the real server (a copy of itself
 // with --child): when that one stops with RESTART_CODE it is started again.
+// A crash is restarted too, after a pause that grows (1, 2, 4 … 60 s), unless it keeps
+// crashing right after the start: then the supervisor gives up and says so.
 function supervise() {
   const args = process.argv.slice(2);
+  let crashes = 0;
   const start = again => {
+    const began = Date.now();
     const child = spawn(process.execPath, [__filename, '--child', ...(again ? ['--no-browser'] : []), ...args], { stdio: 'inherit' });
-    child.on('exit', code => { if (code === RESTART_CODE) start(true); else process.exit(code == null ? 1 : code); });
+    child.on('exit', (code, signal) => {
+      if (code === RESTART_CODE) { crashes = 0; start(true); return; }
+      if (code === 0 || signal === 'SIGINT' || signal === 'SIGTERM') process.exit(code || 0);
+      crashes = Date.now() - began > 60000 ? 1 : crashes + 1;
+      if (crashes > 5) { console.error('Wanderpost keeps stopping right after the start; giving up. See the messages above.'); process.exit(code == null ? 1 : code); }
+      const wait = Math.min(60, 2 ** (crashes - 1));
+      console.error(`Wanderpost stopped unexpectedly (code ${code}); starting again in ${wait} s …`);
+      setTimeout(() => start(true), wait * 1000);
+    });
   };
   start(false);
 }
 
+// Is Wanderpost itself running on this port (started twice)?
+async function wanderpostAt(port) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/folder-version`, { headers: { 'X-Wanderpost': '1' }, signal: AbortSignal.timeout(2000) });
+    return res.ok && typeof (await res.json()).boot === 'string';
+  } catch {
+    return false;
+  }
+}
+
 function listen(port) {
   server.removeAllListeners('listening'); // drop the handler from a port that was taken
-  server.once('error', err => {
+  server.once('error', async err => {
+    if (err.code === 'EADDRINUSE' && await wanderpostAt(port)) {
+      // A second start would work on the same settings and journey files: show the
+      // running one instead.
+      console.log(`Wanderpost is already running at http://localhost:${port}/ (opening it).`);
+      if (!process.argv.includes('--no-browser')) reveal(`http://localhost:${port}/`);
+      setTimeout(() => process.exit(0), 500);
+      return;
+    }
     if (err.code === 'EADDRINUSE' && port < FIRST_PORT + 20) listen(port + 1);
     else { console.error(err.message); process.exit(1); }
   });
@@ -2607,7 +2574,7 @@ function listen(port) {
     console.log(`Wanderpost is running at ${url}`);
     console.log('Close this window to stop it.');
     if (!process.argv.includes('--no-browser')) {
-      spawn('explorer.exe', [url], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+      reveal(url);
     }
   });
 }
@@ -2615,14 +2582,16 @@ function listen(port) {
 // Required by the tests (require('./server.js')), nothing starts: they get the helpers
 // below and start the server themselves (test/helpers/server.js).
 module.exports = {
-  stamp, stampFromDate, dateFromName, parseIso6709, validGeo, cleanCrop, cleanSpeed, mediaType,
+  stamp, stampFromDate, localStampAt, dateFromName, parseIso6709, validGeo, cleanCrop, cleanSpeed, mediaType,
   parseAnimals, distM, osmKind, journeyName, pickFolderScript, sameFolder, videoBitrateK, videoPieces, statusVideoFilter,
   statusVideoArgs, shortSideFor, dataUrlBuffer, RELEASE_RE, PART_RE, DEFAULT_LIMITS, MIN_PIECE_SECONDS,
+  partFileName, renderStatusVideo, tool, MB_BYTES,
 };
 
 if (require.main === module) (async () => {
   if (!process.argv.includes('--child') && !process.argv.includes('--no-restart')) { supervise(); return; }
   watchApp();
+  cleanCache().catch(err => logOnce('cache cleanup', err));
   // A folder given on the command line opens directly (and its journey, if it has one);
   // otherwise the last journey. If its folder is missing, the page shows the journeys.
   const arg = process.argv.slice(2).find(a => !a.startsWith('--'));

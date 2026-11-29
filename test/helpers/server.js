@@ -22,6 +22,7 @@ const freePort = () => new Promise((resolve, reject) => {
  * @param {object|string} [opts.settings] settings.json content (a string is written as is)
  * @param {object}  [opts.whatsapp] how the fake WhatsApp behaves (see fake-publisher.js)
  * @param {boolean} [opts.createHome] false: leave WANDERPOST_HOME for the server to create
+ * @param {string}  [opts.tz] the PC's time zone (default Asia/Makassar, the fixture trip's)
  */
 async function startServer(opts = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wanderpost-test-'));
@@ -41,7 +42,7 @@ async function startServer(opts = {}) {
     cwd: ROOT,
     // Fixture videos store their time in UTC like cameras do; the trip is in UTC+8.
     env: {
-      ...process.env, WANDERPOST_HOME: home, WANDERPOST_PORT: String(port), TZ: 'Asia/Makassar',
+      ...process.env, WANDERPOST_HOME: home, WANDERPOST_PORT: String(port), TZ: opts.tz || 'Asia/Makassar',
       WANDERPOST_FAKE_PUBLISHER: path.join(__dirname, 'fake-publisher.js'), WANDERPOST_FAKE_PLAN: planFile, WANDERPOST_FAKE_LOG: postedLog,
     },
     stdio: ['ignore', 'pipe', 'pipe'],

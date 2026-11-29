@@ -40,8 +40,7 @@ test('parseIso6709 reads the position written by phones into videos', () => {
 
 test('cleanCrop keeps a crop inside the picture and ignores no-op crops', () => {
   assert.deepEqual(s.cleanCrop({ x: 0.1, y: 0.2, w: 0.5, h: 0.5 }), { x: 0.1, y: 0.2, w: 0.5, h: 0.5 });
-  const edge = s.cleanCrop({ x: 0.8, y: 0, w: 0.5, h: 1 });
-  assert.ok(Math.abs(edge.w - 0.2) < 1e-9, 'width cut at the right edge');
+  assert.deepEqual(s.cleanCrop({ x: 0.8, y: 0, w: 0.5, h: 1 }), { x: 0.8, y: 0, w: 0.2, h: 1 }, 'cut at the right edge, exactly');
   assert.equal(s.cleanCrop({ x: 0, y: 0, w: 1, h: 1 }), null, 'the whole picture is no crop');
   assert.equal(s.cleanCrop({ x: 0.5, y: 0.5, w: 0.01, h: 0.3 }), null, 'too small');
   assert.equal(s.cleanCrop(null), null);
@@ -149,4 +148,11 @@ test('statusVideoArgs makes an H.264/AAC MP4 with the bitrate cap', () => {
   assert.ok(args.includes('libx264'));
   assert.equal(at('-ss'), '2');
   assert.ok(args.join(' ').includes('3000k'));
+});
+
+test('localStampAt shows a UTC camera time in the time zone of the place', () => {
+  const utc = new Date('2026-03-10T07:20:00Z');
+  assert.equal(s.localStampAt(utc, { lat: -8.37, lon: 116.22 }), '2026-03-10T15:20:00', 'Lombok, UTC+8');
+  assert.equal(s.localStampAt(utc, { lat: 52.52, lon: 13.4 }), '2026-03-10T08:20:00', 'Berlin, UTC+1 in March');
+  assert.equal(s.localStampAt(new Date('x'), null), null);
 });
