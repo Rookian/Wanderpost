@@ -49,6 +49,16 @@ const posts = {
   species: new Map(), // post key -> { animals, t, ... } (or null while unknown)
 };
 
+// Shared rules (public/rules.js, unit-tested): days, pins, counts, cutting a release.
+const { addDays, daysBetween, weekStart, shortDay, dayRangeDe, pinKey, MAX_PINS, thinPins, mapSig,
+  encodePins, mediaCount, plural } = Rules;
+const releaseHow = {
+  isIntro: it => isIntroItem(it), isMedia: it => it.e.kind === 'media', dayOf: it => itemDay(it), autoIntro: day => autoIntroItem(day),
+};
+const emptyIntros = items => Rules.emptyIntros(items, releaseHow);
+// One part per release: publishing posts one file at a time (older releases had parts of 30).
+const releaseParts = allItems => Rules.releaseParts(allItems, releaseHow);
+
 function emptyPostsData() {
   return { version: 2, defaults: { ...DEFAULT_LOOK }, media: {}, texts: [] };
 }
@@ -413,33 +423,8 @@ function onRotated(it) {
 // is a range from Monday to Sunday) or 'release' (the days of the release it goes out
 // with). Both can leave out single spots: cfg.hidden = ["lat,lon", …] (pinKey).
 
-const pinKey = p => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
-const MAX_PINS = 60;
 
 // "2026-11-16" plus n days.
-function addDays(day, n) {
-  const [y, m, d] = day.split('-').map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d + n));
-  return t.toISOString().slice(0, 10);
-}
-function daysBetween(from, to) {
-  const out = [];
-  for (let d = from; d && d <= to && out.length < 400; d = addDays(d, 1)) out.push(d);
-  return out;
-}
-// Monday of the week a day is in.
-function weekStart(day) {
-  const [y, m, d] = day.split('-').map(Number);
-  const wd = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
-  return addDays(day, -wd);
-}
-// "16.11." and "16.–22.11." / "30.11.–6.12."
-const shortDay = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}.`;
-function dayRangeDe(from, to) {
-  if (!from) return '';
-  if (!to || from === to) return shortDay(from);
-  return from.slice(0, 7) === to.slice(0, 7) ? `${+from.slice(8, 10)}.–${shortDay(to)}` : `${shortDay(from)}–${shortDay(to)}`;
-}
 
 // The text of a map summary until one is written: what it covers.
 function mapsumText(t) {
@@ -449,12 +434,6 @@ function mapsumText(t) {
   return t.mapsum.week ? `Die Woche\n${range}` : range;
 }
 
-// A short fingerprint of the spots on a map, to notice a change after a release was made.
-function mapSig(pins) {
-  let h = 5381;
-  for (const ch of (pins || []).map(pinKey).join('|')) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
-  return `${(pins || []).length}:${h.toString(36)}`;
-}
 
 // Every location from the photos and videos of that day (not only the starred
 // ones), with spots closer than about 10 m merged into one pin. Each pin knows the
@@ -472,21 +451,6 @@ function autoDayPins(day) {
   return pins.slice(0, 80);
 }
 
-// Many spots (a week): spots close together become one pin, closer ones first,
-// until the map has at most MAX_PINS (the map stays readable, the link short).
-function thinPins(pins) {
-  for (const dec of [3, 2, 1]) {
-    if (pins.length <= MAX_PINS) break;
-    const seen = new Set();
-    pins = pins.filter(p => {
-      const k = `${p.lat.toFixed(dec)},${p.lon.toFixed(dec)}`;
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-  }
-  return pins.slice(0, MAX_PINS);
-}
 
 // The days a map summary covers. A whole-release summary follows the release being
 // made (and the days chosen in Review & publish); once it is in a release, the days
@@ -606,21 +570,6 @@ function drawMapBox(ctx, pins) {
 // Pins for the own map page's link: Google's polyline encoding (lat/lon × 1e5, delta,
 // zigzag, 5-bit chunks) with the URL-safe alphabet, so WhatsApp keeps the link whole.
 // docs/map/index.html (the page on GitHub Pages) decodes it.
-const PIN_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-function encodePins(pins) {
-  let out = '', lat = 0, lon = 0;
-  const put = d => {
-    let v = d < 0 ? ~(d << 1) : d << 1;
-    while (v >= 32) { out += PIN_ALPHABET[(v & 31) | 32]; v >>>= 5; }
-    out += PIN_ALPHABET[v];
-  };
-  for (const p of pins) {
-    const a = Math.round(p.lat * 1e5), o = Math.round(p.lon * 1e5);
-    put(a - lat); put(o - lon);
-    lat = a; lon = o;
-  }
-  return out;
-}
 
 // Map link for a day intro's caption (the intro itself is an image, so its link has to
 // be in the caption). One place: a Google Maps link with exactly that pin. Several:
@@ -836,20 +785,6 @@ function draftCard() {
 // What files of releases hold: photos (also those in a collage), videos (a scene split
 // into pieces counts once) and text posts (day intros and text-only posts).
 // sentOnly: only what went out.
-function mediaCount(items, sentOnly = false) {
-  const c = { photos: 0, videos: 0, texts: 0 };
-  const scenes = new Set();
-  for (const i of items) {
-    if (sentOnly && !i.sentAt) continue;
-    if (i.type === 'image') c.photos++;
-    else if (i.type === 'video') scenes.add(i.postKey || i.key);
-    else if (i.collage) c.photos += (i.sources || []).length || 1;
-    else c.texts++;
-  }
-  c.videos = scenes.size;
-  return c;
-}
-const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 // The whole journey's releases: how many photos and videos went out, and how many are
 // in releases not sent yet.
@@ -2220,7 +2155,6 @@ function nextReleaseName() {
 // A scene whose picture needs more bits than WhatsApp's size limit leaves it is split
 // further, into pieces of at least 5 s (the server measures that, see checkVideoPieces).
 function releaseItems(list) {
-  const L = posts.limits;
   const items = [];
   for (const e of list) {
     const v = postView(e);
@@ -2263,48 +2197,8 @@ function autoIntroItem(day) {
 
 // Day intros with nothing of their day after them in this release (the next item is
 // another intro, or the release ends): they would end a part, so they are left out.
-function emptyIntros(items) {
-  return items.filter((it, i) => isIntroItem(it) && (!items[i + 1] || isIntroItem(items[i + 1])));
-}
 
-// The day a part begins in, or null when it begins with a day intro. Text posts in
-// front of it don't count: they take their day from the post before them, which for a
-// text at the very beginning of a release is a post of an earlier release (so a text
-// put first would otherwise open the part with "Fortsetzung" of a long-gone day).
-function partStartDay(items, i) {
-  for (let j = i; j < items.length; j++) {
-    if (isIntroItem(items[j])) return null;
-    if (items[j].e.kind === 'media') return itemDay(items[j]) || null;
-  }
-  return null;
-}
 
-// More files than WhatsApp takes at once: split into parts that belong together.
-// Every part starts with a day intro (an automatic one when the part begins in the
-// middle of a day) and no part ends with one.
-// Publishing posts one file at a time, so a release is no longer split: one part.
-// (Older releases made in several parts are still read and shown as they are.)
-function releaseParts(allItems) {
-  const max = Infinity;
-  const drop = new Set(emptyIntros(allItems));
-  const items = allItems.filter(it => !drop.has(it));
-  const parts = [];
-  let i = 0;
-  while (i < items.length) {
-    const part = [];
-    const day = partStartDay(items, i);
-    if (day) part.push(autoIntroItem(day));
-    while (i < items.length && part.length < max) part.push(items[i++]);
-    // An intro at the end goes to the next part, together with its day.
-    while (part.length > 1 && i < items.length && isIntroItem(part[part.length - 1])) {
-      part.pop();
-      i--;
-    }
-    parts.push(part);
-  }
-  if (!parts.length) parts.push([]);
-  return parts.map((p, k) => ({ name: `part ${k + 1} of ${parts.length}`, items: p }));
-}
 
 function openPostsExport() {
   if (!hasDraft() || !exportList().length) { toast('Pick photos and scenes for the release first'); return; }
@@ -2338,7 +2232,7 @@ function openPostsExport() {
 const videoPieces = new Map();
 let videoCheckRunning = false;
 const pieceKey = e => `${e.key}|${e.speed || 1}`;
-const splitForQuality = () => localStorage.getItem('media-picker-split') !== 'off';
+const splitForQuality = () => store.get('split') !== 'off';
 const lengthPieces = e => Math.ceil(postLen(e) / posts.limits.maxVideoSeconds);
 function piecesOf(e) {
   const k = lengthPieces(e);
@@ -2676,8 +2570,8 @@ async function reviewPublish() {
   const made = await runPostsExport();
   if (!made) return;
   if (made.errors.length) {
-    $('#postsPhase').textContent = '⚠ Some files could not be made, so nothing was posted yet.';
-    $('#postsStatus').textContent = 'Fix or remove those posts, then publish the release from the Releases page.';
+    $('#postsPhase').textContent = '⚠ Some files could not be made, so nothing was posted and no release was made.';
+    $('#postsStatus').textContent = 'Everything is still in the draft. Fix or remove those posts, then Review & publish again.';
     return;
   }
   const r = posts.releases.find(x => x.release === made.release);
@@ -2705,7 +2599,6 @@ async function runPostsExport() {
   const parts = releaseParts(releaseItems(list));
   const items = parts.flatMap(p => p.items);  // all files, with automatic day intros
   const created = nowStamp();
-  const L = posts.limits;
   bar.max = items.length;
   bar.value = 0;
   let n = 0, ok = 0, reused = 0;
@@ -2731,6 +2624,7 @@ async function runPostsExport() {
     }
     const done = [];
     const captionLines = [];
+    const failedBefore = errors.length;
     for (const it of part.items) {
       n++;
       const name = `${pad2(n)}_${releaseFileBase(it)}`;
@@ -2746,6 +2640,10 @@ async function runPostsExport() {
       }
       bar.value = n;
     }
+    // A release with a gap would post later days before the missing post and put that
+    // post into a later release, out of order. So a part with a failed file is not
+    // written as a release: everything stays in the draft, and Publish tries again.
+    if (errors.length > failedBefore) continue;
     try {
       await apiRetry('/api/posts/captions', { ...where, text: captionLines.join('\n') });
       if (done.length) await apiRetry('/api/releases/manifest', { ...where, manifest: { created, items: done } });
@@ -2754,10 +2652,13 @@ async function runPostsExport() {
     }
   }
   await loadReleases();
-  // The draft is a release now. A failed file stays in the draft (it's in no release
-  // yet), so it can be tried again with a new draft.
   const title = `Release ${releaseTitle(release)}`;
-  // Days left for later stay in the draft (now the next release).
+  if (errors.length) {
+    // Nothing became a release (see above): the draft stays as it was.
+    finish(`${ok} of ${items.length} files made; ${title} was not created because ${errors.length === 1 ? 'one file' : `${errors.length} files`} failed.`);
+    return { release, errors };
+  }
+  // The draft is a release now. Days left for later stay in the draft (now the next release).
   publishUntil = null;
   if (!exportList().length) delete posts.data.draft;
   savePosts();
@@ -3249,7 +3150,7 @@ async function setPartSent(r, p, keys, sent) {
 // (just their header line); a click on the header toggles, and that choice is
 // remembered in this browser.
 function loadOpenState() {
-  try { return JSON.parse(localStorage.getItem('media-picker-open') || '{}'); } catch { return {}; }
+  try { return JSON.parse(store.get('open') || '{}'); } catch { return {}; }
 }
 
 function isOpen(key, openByDefault) {
@@ -3260,7 +3161,7 @@ function isOpen(key, openByDefault) {
 function toggleOpen(key, open) {
   const s = loadOpenState();
   s[key] = !open;
-  try { localStorage.setItem('media-picker-open', JSON.stringify(s)); } catch { /* storage unavailable */ }
+  store.set('open', JSON.stringify(s));
   renderGallery({ reveal: false });
 }
 
@@ -3280,7 +3181,7 @@ const inPostsView = () => state.mode === 'releases' || state.mode === 'arrange';
 // The step you were in last time (Releases if none, or from older versions).
 function lastStep() {
   try {
-    const saved = localStorage.getItem('media-picker-mode');
+    const saved = store.get('mode');
     // Pick and Compose are steps inside the release being made: only with a draft.
     if (saved === 'favorites') return saved;
     return (saved === 'pick' || saved === 'arrange') && hasDraft() ? saved : 'releases';
@@ -3345,7 +3246,7 @@ function setMode(mode, force = false) {
     flushPosts();
   }
   // The step to come back to in a journey (the journeys list is not one).
-  if (mode !== 'journeys' && mode !== 'browse') try { localStorage.setItem('media-picker-mode', mode); } catch { /* storage unavailable */ }
+  if (mode !== 'journeys' && mode !== 'browse') store.set('mode', mode);
 }
 
 function onPostsKey(e) {
@@ -3444,7 +3345,7 @@ function initPosts() {
   // Back in Compose: the whole draft again (also for a whole-release map summary).
   $('#postsDlg').addEventListener('close', () => { if (publishUntil) { publishUntil = null; redrawMaps(); } });
   $('#postsSplit').addEventListener('change', ev => {
-    localStorage.setItem('media-picker-split', ev.target.checked ? 'on' : 'off');
+    store.set('split', ev.target.checked ? 'on' : 'off');
     updatePostsExportInfo();
   });
   $('#postsStop').addEventListener('click', () => {

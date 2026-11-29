@@ -1,0 +1,160 @@
+'use strict';
+// Rules of Wanderpost that don't need the page: days, map pins and links, counts, and
+// how a release is cut into parts. Pure functions, so they are unit-tested
+// (test/unit/rules.test.js). Used by the page (posts.js), where they are globals like
+// in textsplit.js; in Node, module.exports.
+(function (root) {
+  // ---------- days ("YYYY-MM-DD") ----------
+  function addDays(day, n) {
+    const [y, m, d] = day.split('-').map(Number);
+    const t = new Date(Date.UTC(y, m - 1, d + n));
+    return t.toISOString().slice(0, 10);
+  }
+  function daysBetween(from, to) {
+    const out = [];
+    for (let d = from; d && d <= to && out.length < 400; d = addDays(d, 1)) out.push(d);
+    return out;
+  }
+  // Monday of the week a day is in.
+  function weekStart(day) {
+    const [y, m, d] = day.split('-').map(Number);
+    const wd = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
+    return addDays(day, -wd);
+  }
+  // "16.11." and "16.–22.11." / "30.11.–6.12." (German, for the audience)
+  const shortDay = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}.`;
+  function dayRangeDe(from, to) {
+    if (!from) return '';
+    if (!to || from === to) return shortDay(from);
+    return from.slice(0, 7) === to.slice(0, 7) ? `${+from.slice(8, 10)}.–${shortDay(to)}` : `${shortDay(from)}–${shortDay(to)}`;
+  }
+  // ---------- map pins ----------
+  // Spots closer than about 10 m are one pin.
+  const pinKey = p => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
+  const MAX_PINS = 60;
+
+  // Many spots (a week): spots close together become one pin, closer ones first, until
+  // the map has at most MAX_PINS (the map stays readable, the link short).
+  function thinPins(pins, max = MAX_PINS) {
+    for (const dec of [3, 2, 1]) {
+      if (pins.length <= max) break;
+      const seen = new Set();
+      pins = pins.filter(p => {
+        const k = `${p.lat.toFixed(dec)},${p.lon.toFixed(dec)}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    }
+    return pins.slice(0, max);
+  }
+
+  // A short fingerprint of the spots on a map, to notice a change after a release was made.
+  function mapSig(pins) {
+    let h = 5381;
+    for (const ch of (pins || []).map(pinKey).join('|')) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+    return `${(pins || []).length}:${h.toString(36)}`;
+  }
+
+  // Pins for the map page's link: like Google's polyline encoding (1e-5 degrees, deltas),
+  // with a URL-safe alphabet so the link survives WhatsApp (docs/map/index.html decodes it).
+  const PIN_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  function encodePins(pins) {
+    let out = '', lat = 0, lon = 0;
+    const put = d => {
+      let v = d < 0 ? ~(d << 1) : d << 1;
+      while (v >= 32) { out += PIN_ALPHABET[(v & 31) | 32]; v >>>= 5; }
+      out += PIN_ALPHABET[v];
+    };
+    for (const p of pins) {
+      const a = Math.round(p.lat * 1e5), o = Math.round(p.lon * 1e5);
+      put(a - lat); put(o - lon);
+      lat = a; lon = o;
+    }
+    return out;
+  }
+  function decodePins(s) {
+    const pins = [];
+    let i = 0, lat = 0, lon = 0;
+    const get = () => {
+      let v = 0, shift = 0, c;
+      do { c = PIN_ALPHABET.indexOf(s[i++]); v |= (c & 31) << shift; shift += 5; } while (c >= 32);
+      return v & 1 ? ~(v >> 1) : v >> 1;
+    };
+    while (i < s.length) { lat += get(); lon += get(); pins.push({ lat: lat / 1e5, lon: lon / 1e5 }); }
+    return pins;
+  }
+
+  // ---------- counts ----------
+  // Photos and videos in release items: a collage counts its photos, a video split into
+  // several posts counts once.
+  function mediaCount(items, sentOnly = false) {
+    const c = { photos: 0, videos: 0, texts: 0 };
+    const scenes = new Set();
+    for (const i of items) {
+      if (sentOnly && !i.sentAt) continue;
+      if (i.type === 'image') c.photos++;
+      else if (i.type === 'video') scenes.add(i.postKey || i.key);
+      else if (i.collage) c.photos += (i.sources || []).length || 1;
+      else c.texts++;
+    }
+    c.videos = scenes.size;
+    return c;
+  }
+  const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+  // ---------- cutting a release ----------
+  // The items of a release in posting order, told apart by these functions:
+  //   isIntro(it): a day intro; isMedia(it): a photo or video; dayOf(it): its day;
+  //   autoIntro(day): a new automatic intro for a day.
+
+  // Intros with nothing after them (the next item is another intro, or none).
+  function emptyIntros(items, { isIntro }) {
+    return items.filter((it, i) => isIntro(it) && (!items[i + 1] || isIntro(items[i + 1])));
+  }
+
+  // The day a part begins in, or null when it begins with a day intro. Text posts in
+  // front of it don't count: they take their day from the post before them, which for a
+  // text at the very beginning is a post of an earlier release (so it would otherwise
+  // open the part with "Fortsetzung" of a long-gone day).
+  function partStartDay(items, i, { isIntro, isMedia, dayOf }) {
+    for (let j = i; j < items.length; j++) {
+      if (isIntro(items[j])) return null;
+      if (isMedia(items[j])) return dayOf(items[j]) || null;
+    }
+    return null;
+  }
+
+  // The parts of a release. Every part starts with a day intro (an automatic one when it
+  // begins in the middle of a day) and no part ends with one. Publishing posts one file
+  // at a time, so new releases have one part (max = Infinity); older releases were made
+  // in parts of 30.
+  function releaseParts(allItems, how, max = Infinity) {
+    const drop = new Set(emptyIntros(allItems, how));
+    const items = allItems.filter(it => !drop.has(it));
+    const parts = [];
+    let i = 0;
+    while (i < items.length) {
+      const part = [];
+      const day = partStartDay(items, i, how);
+      if (day) part.push(how.autoIntro(day));
+      while (i < items.length && part.length < max) part.push(items[i++]);
+      // An intro at the end goes to the next part, together with its day.
+      while (part.length > 1 && i < items.length && how.isIntro(part[part.length - 1])) {
+        part.pop();
+        i--;
+      }
+      parts.push(part);
+    }
+    if (!parts.length) parts.push([]);
+    return parts.map((p, k) => ({ name: `part ${k + 1} of ${parts.length}`, items: p }));
+  }
+
+  const api = {
+    addDays, daysBetween, weekStart, shortDay, dayRangeDe,
+    pinKey, MAX_PINS, thinPins, mapSig, PIN_ALPHABET, encodePins, decodePins,
+    mediaCount, plural, emptyIntros, partStartDay, releaseParts,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Rules = api;
+})(typeof window !== 'undefined' ? window : globalThis);

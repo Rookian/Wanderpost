@@ -76,6 +76,18 @@ const cropKey = c => (c ? [c.x, c.y, c.w, c.h].join(',') : '');
 const rotOf = name => { const it = state.items.find(x => x.name === name); return (it && it.rotate) || 0; };
 const rotClass = r => (r ? ` rot r${r}` : '');
 
+// Small per-browser settings (last step, open sections, splitting). Browser storage can
+// be missing or throw (private windows, blocked storage), so it never breaks the page.
+// Keys are "wanderpost-…"; values saved under the old name ("media-picker-…") still count.
+const store = {
+  get(key) {
+    try { return localStorage.getItem(`wanderpost-${key}`) ?? localStorage.getItem(`media-picker-${key}`); } catch { return null; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(`wanderpost-${key}`, value); } catch { /* storage unavailable */ }
+  },
+};
+
 // Every API call carries X-Wanderpost: the server refuses API calls without it, so other
 // web pages can't drive the app (see guard() in server.js).
 async function api(url, body) {
@@ -2049,7 +2061,7 @@ function init() {
   // Once the journey is read: back to the step of last time (Pick and Compose need
   // the release being made, which is only known now).
   let savedStep = null;
-  try { savedStep = localStorage.getItem('media-picker-mode'); } catch { /* storage unavailable */ }
+  savedStep = store.get('mode');
   loadItems().then(() => {
     if (state.mode === 'releases' && (savedStep === 'pick' || savedStep === 'arrange') && hasDraft()) {
       state.keepPlace = true; // after a reload: stay on the file of last time, no jump to the release's start

@@ -84,18 +84,19 @@ let note = () => {};   // tells the app what is going on, for the user (see publ
 // After Send: sent when "My status" no longer says "Sending…". A slow connection can
 // take minutes for a video, so it waits up to 10 minutes and says so after the first.
 const SENT_QUIET_MS = 60000, SENT_MAX_MS = 600000;
-// Right after the click "My status" may still show the previous state, so a post counts
-// as sent only after "Sending" was seen and is gone, or, if "Sending" came and went
-// between two looks, after SENT_SETTLE_MS without it.
+// Right after the click "My status" may still show the previous state (before: what it
+// said before Send). So a post counts as sent when "Sending" was seen and is gone, or
+// the line changed to something new without "Sending", or, if "Sending" came and went
+// between two looks without a visible change, after SENT_SETTLE_MS.
 const SENT_SETTLE_MS = 15000;
 
-async function waitUntilSent(label) {
+async function waitUntilSent(label, before = '') {
   const start = Date.now();
   let blankSince = null, told = false, sawSending = false;
   for (;;) {
     const s = await myStatusText().catch(() => '');
     if (/sending/i.test(s)) sawSending = true;
-    else if (s && (sawSending || Date.now() - start >= SENT_SETTLE_MS)) return;
+    else if (s && (sawSending || (before && s !== before) || Date.now() - start >= SENT_SETTLE_MS)) return;
     // "My status" not on screen (another view came up): open the Status tab again.
     if (!s) {
       blankSince = blankSince || Date.now();
@@ -219,10 +220,11 @@ async function postTextOne(text, bg, label, dryRun) {
     await box.waitFor({ state: 'detached', timeout: 15000 });
     return;
   }
+  const before = await myStatusText().catch(() => '');
   sendClicked = true;
   await send.click();
   await box.waitFor({ state: 'detached', timeout: 60000 });
-  await waitUntilSent(label);
+  await waitUntilSent(label, before);
 }
 
 // A text-only post (not a day intro, which has a map and stays a picture) goes out as
@@ -268,10 +270,11 @@ async function postOne(file, caption, dryRun) {
     await box.waitFor({ state: 'detached', timeout: 15000 });
     return;
   }
+  const before = await myStatusText().catch(() => '');
   sendClicked = true;
   await send.click();
   await box.waitFor({ state: 'detached', timeout: 60000 });
-  await waitUntilSent(path.basename(file));
+  await waitUntilSent(path.basename(file), before);
 }
 
 // WhatsApp Web loaded again from scratch, for a post that failed twice.
