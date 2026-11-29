@@ -1,0 +1,67 @@
+'use strict';
+// Code shared by the page and the server/publisher: text splitting and colour grading.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { splitStatusText, STATUS_TEXT_MAX } = require('../../public/textsplit.js');
+const Grade = require('../../public/grade.js');
+const publisher = require('../../publisher.js');
+
+test('a short text stays one status', () => {
+  assert.deepEqual(splitStatusText('  Hello Bali  '), ['Hello Bali']);
+  assert.deepEqual(splitStatusText(''), []);
+});
+
+test('a long text is split between paragraphs and numbered', () => {
+  const para = 'Word '.repeat(100).trim();      // 499 characters
+  const parts = splitStatusText(`${para}\n\n${para}`);
+  assert.equal(parts.length, 2);
+  assert.ok(parts[0].endsWith(' (1/2)') && parts[1].endsWith(' (2/2)'));
+  for (const p of parts) assert.ok(p.length <= STATUS_TEXT_MAX);
+});
+
+test('a very long sentence is split between words, a very long word is cut', () => {
+  for (const text of ['abc '.repeat(500), 'x'.repeat(2000)]) {
+    const parts = splitStatusText(text);
+    assert.ok(parts.length > 1);
+    for (const p of parts) assert.ok(p.length <= STATUS_TEXT_MAX, `${p.length} > ${STATUS_TEXT_MAX}`);
+  }
+});
+
+test('nothing is lost when splitting', () => {
+  const words = Array.from({ length: 400 }, (_, i) => `w${i}.`);
+  const joined = splitStatusText(words.join(' ')).map(p => p.replace(/ \(\d+\/\d+\)$/, '')).join(' ');
+  assert.deepEqual(joined.split(/\s+/), words);
+});
+
+test('cleanGrade clamps values and drops grades that change nothing', () => {
+  assert.equal(Grade.cleanGrade({}), null);
+  assert.equal(Grade.cleanGrade({ brightness: 0, uw: 50 }), null, 'white balance without measured gains');
+  const g = Grade.cleanGrade({ brightness: 80, contrast: -3.4, uw: 40, gains: [1.5, 1, 0.2] });
+  assert.equal(g.brightness, 50);
+  assert.equal(g.contrast, -3);
+  assert.deepEqual(g.gains, [1.5, 1, 0.4]);
+});
+
+test('a neutral grade is the identity matrix; gradeId is stable', () => {
+  const neutral = { uw: 0, brightness: 0, contrast: 0, saturation: 0, warmth: 0, tint: 0 };
+  const { m, o } = Grade.gradeMatrix(neutral);
+  const id = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  m.forEach((v, i) => assert.ok(Math.abs(v - id[i]) < 1e-9));
+  assert.deepEqual(o, [0, 0, 0]);
+  const g = Grade.cleanGrade({ warmth: 20 });
+  assert.equal(Grade.gradeId(g), Grade.gradeId({ ...g }));
+  assert.notEqual(Grade.gradeId(g), Grade.gradeId(Grade.cleanGrade({ warmth: 21 })));
+});
+
+test('gradeCube writes a complete .cube LUT', () => {
+  const lines = Grade.gradeCube(Grade.cleanGrade({ saturation: 10 }), 5).trim().split('\n');
+  assert.equal(lines[0], 'LUT_3D_SIZE 5');
+  assert.equal(lines.length, 1 + 5 ** 3);
+});
+
+test('publisher: only plain text posts become text statuses', () => {
+  assert.ok(publisher.isTextStatus({ type: 'text', text: 'Hi' }));
+  assert.ok(!publisher.isTextStatus({ type: 'text', text: 'Day 1', intro: { day: '2026-03-09' } }), 'day intros are pictures');
+  assert.ok(!publisher.isTextStatus({ type: 'image', text: 'x' }));
+  assert.deepEqual(publisher.statusTexts({ type: 'text', text: 'Hello', caption: ' there ' }), ['Hello\n\nthere']);
+});

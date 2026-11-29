@@ -15,3 +15,7 @@ node_modules/
 
 # Local tool settings
 .claude/
+
+# test output
+test-results/
+playwright-report/
