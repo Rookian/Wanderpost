@@ -98,7 +98,7 @@ Inside a journey you put together **releases**, the batches you post to your Sta
 **Install and run**
 ```
 git clone <this repository>
-cd wanderpost
+cd Wanderpost
 npm install
 ```
 Then double-click **Start.bat**. Your browser opens with Wanderpost; create a journey,

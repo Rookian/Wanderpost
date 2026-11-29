@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Product** | Wanderpost (repository: `wanderpost`, folder: `MediaPicker`) |
+| **Product** | Wanderpost (repository: `Wanderpost`, folder: `MediaPicker`) |
 | **Document type** | PRD, as built: describes the product as it is today, not a roadmap |
 | **Status** | Current as of 27 November 2026 |
 | **Owner** | Alex (product owner and only user so far) |
