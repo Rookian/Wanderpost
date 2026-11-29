@@ -8,6 +8,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Rookian/Wanderpost/actions/workflows/test.yml"><img src="https://github.com/Rookian/Wanderpost/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+</p>
+
+<p align="center">
   <img src="docs/wanderpost-demo.webp" alt="Wanderpost in 40 seconds: pick photos and video scenes, add captions, day intros and collages, then publish to WhatsApp Status" width="100%">
   <br><sub>40-second tour with CC0 stock photos (<a href="docs/DEMO-CREDITS.md">credits</a>): pick, compose, review &amp; publish.</sub>
 </p>
@@ -45,8 +49,8 @@ Inside a journey you put together **releases**, the batches you post to your Sta
 | Step | What you do |
 |---|---|
 | **1. New release** | Start the next release of the journey. There is always one draft at a time. |
-| **2. Pick** | Browse every photo and video by day. **F** picks a photo or a whole video, **I** / **O** mark a scene in a video. Files that went out in an earlier release are locked, so nothing is posted twice. |
-| **3. Arrange** | Each pick is a post. Write captions, add text posts, put the posts in order, and add a **day intro** (date, map with a pin for every spot, Google Maps link). |
+| **2. Pick** | Browse every photo and video by day. **P** picks a photo or a whole video, **I** / **O** mark a scene in a video (optionally in slow motion), **F** marks a favorite. Files that went out in an earlier release are locked, so nothing is posted twice. |
+| **3. Compose** | Each pick is a post. Write captions, add text posts, put the posts in order, add a **day intro** (date, map with a pin for every spot, link to the places), map summaries and collages. |
 | **4. Review & publish** | Choose up to which day you publish now (the first two days of the draft by default; the later days stay in the draft for the next release). A short review in one window: the posts in order, posts without a caption, long videos that get split, and a spelling check. Then one click on **Publish**: Wanderpost makes the files (photos scaled if needed, scenes cut to MP4 under 9.9 MB, long scenes split into 90-second pieces) and posts them to your WhatsApp Status through WhatsApp Web, one after the other, in order and with captions. Each post is ticked as sent; you can stop at any time and publish the rest later. |
 
 ## Features
@@ -57,7 +61,7 @@ Inside a journey you put together **releases**, the batches you post to your Sta
 - Frame-accurate scene marking with a timeline; videos the browser can't play get a preview copy
 - The journey's folder is watched: files you copy in show up by themselves
 
-**Arranging**
+**Composing**
 - Posts in phone format (9:16), exactly as they will look on the Status
 - Captions with emoji, text-only posts in any color, and free reordering by drag and drop
 - **Map summaries:** a map of the spots of a week, of any time frame or of the whole release, as a post with a link to all its spots; single spots can be left off the map (also on day intros)
@@ -129,20 +133,38 @@ The values can be changed with `"releaseLimits"` in `settings.json`.
 ## Project layout
 
 ```
-server.js        local web server: folders, thumbnails, releases, ffmpeg, maps
+server.js        local web server: journeys, media, releases, ffmpeg, maps, publish jobs
 publisher.js     publishing to WhatsApp Web (playwright-core with your installed Chrome)
-public/          the app in the browser: app.js (Pick), posts.js (Releases, Arrange),
-                 journeys.js, icons.js, style.css, index.html
-tools/           helpers, e.g. shrink-part.js to shrink the videos of a part
-docs/            user guide, publishing notes, banner
+public/          the app in the browser: app.js (Pick, viewer), posts.js (Compose, Releases,
+                 Review & publish), collage.js, journeys.js, grade.js, textsplit.js, …
+test/            unit, API and UI tests, with a small CC0 fixture trip
+tools/           helpers, e.g. shrink-part.js to shrink the videos of an old release part
+docs/            guide, publishing, PRD, architecture, ADRs, tech debt, map page
 Start.bat        starts the server and opens the browser
 ```
 
 ## Documentation
 
-- [User guide](docs/GUIDE.md): every screen and option in detail
+For users:
+- [User guide](docs/GUIDE.md): every screen and option
 - [Publishing](docs/PUBLISHING.md): how publishing to WhatsApp Web works, and what to do if it stops
-- [Product requirements (PRD)](docs/PRD.md): what the product does and why, for the product team
+
+For the product team and developers:
+- [Product requirements (PRD)](docs/PRD.md): what the product does and why
+- [Architecture](docs/ARCHITECTURE.md): C4 diagrams, flows, data files, concepts
+- [Architecture decisions (ADRs)](docs/adr/README.md) and [technical debt](docs/TECH-DEBT.md)
+- [Contributing](CONTRIBUTING.md): setup, tests, conventions · [Changelog](CHANGELOG.md)
+
+## Development
+
+```
+npm install
+npx playwright install chromium   # once
+npm test                          # unit, API and UI tests
+```
+
+The tests run a real server with a small fixture trip; WhatsApp, maps and spelling are
+simulated, so nothing is posted. Details in [CONTRIBUTING.md](CONTRIBUTING.md#tests).
 
 ## Good to know
 
