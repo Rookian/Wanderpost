@@ -1,6 +1,6 @@
 # Demo media credits
 
-The pictures in `wanderpost-demo.webp` are free stock photos (mostly Unsplash uploads) from
+The pictures in `wanderpost-demo.webp` and the test fixtures in `test/fixtures/trip/` (scaled down) are free stock photos (mostly Unsplash uploads) from
 Wikimedia Commons where they are published under **CC0** (public domain). No attribution is
 required; the sources are listed here for transparency. The three demo videos are slow pans over
 three of these photos.

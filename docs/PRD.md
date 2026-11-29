@@ -310,4 +310,5 @@ Journey "Indonesia 2026", as of 24 November 2026:
 - Video quality is bounded by the 9.9 MB Web limit; long busy clips are split rather than kept whole.
 - WhatsApp re-compresses after upload; the final look on phones is not measured by the app.
 - Phone HDR videos are converted to normal video without colour conversion; colours can shift slightly.
-- The user guide (`GUIDE.md`) still describes some earlier behaviour (e.g. parts of 30, "Create release", F for picking).
+- Video times follow the PC's time zone, not the trip's ([TD-04](TECH-DEBT.md#td-04-video-times-depend-on-the-pcs-time-zone)).
+- Technical weak spots are tracked in the [technical debt register](TECH-DEBT.md); the architecture is described in [ARCHITECTURE.md](ARCHITECTURE.md).
