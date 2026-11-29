@@ -175,8 +175,8 @@ If something goes wrong, Wanderpost says what happened and how to go on:
 - If something goes wrong after a post was sent (WhatsApp doesn't confirm it within 10 minutes,
   or the editor doesn't close), Wanderpost asks **Did post N arrive?**: **It is there:
   continue** or **It is not there: send it again**. It doesn't send such a post again on its
-  own. Known exceptions are listed in [TD-18](TECH-DEBT.md#td-18-ways-a-post-can-still-go-out-twice):
-  for example a long text that became several statuses can repeat its first part.
+  own. A long text that became several statuses continues with the part after the last one
+  that went out.
 - If publishing stopped (window closed, file refused, not signed in), the reason is shown,
   and **Continue publishing (n left)** goes on with the posts that are not sent yet.
 
@@ -232,8 +232,10 @@ folder is checked first, and you are warned if the space may not be enough.
 
 Files are sorted by their capture time: EXIF for photos, the creation date for videos, else a
 date in the file name (for example `IMG-20260712-WA0001.jpg`), else the file's date (marked
-≈). Video times are stored in UTC by cameras and shown in your PC's time zone, so set the
-PC to the trip's time zone while travelling ([TD-04](TECH-DEBT.md#td-04-video-times-depend-on-the-pcs-time-zone)).
+≈). Cameras store video times in UTC: Wanderpost shows them in the time zone of the place
+where the video was filmed (from its GPS, without going online). Videos without GPS (many
+action cams and drones) are shown in your PC's time zone, so for those set the PC to the
+trip's time zone while travelling.
 
 ## Where things are saved
 
@@ -255,6 +257,11 @@ Your original photos and videos are never changed.
 - HEIC photos are not shown (browsers can't display them).
 - Video quality is bounded by WhatsApp Web's limit of about 10 MB per Status video; WhatsApp
   compresses again after upload.
-- Publishing depends on WhatsApp Web's page, in English; if WhatsApp changes it, publishing
-  may stop with a message until Wanderpost is adapted.
-- Set the PC to the trip's time zone while travelling, so video times match photo times.
+- Publishing depends on WhatsApp Web's page (opened in English); if WhatsApp changes it,
+  publishing may stop with a message until Wanderpost is adapted.
+- If `settings.json` can't be read (damaged, for example), Wanderpost says so and saves
+  nothing until it is fixed, so your journeys and keys aren't overwritten. A copy of the file
+  is kept next to it.
+- `_posts.json` (captions, text posts, intros, collages) keeps its last three versions as
+  `_posts.json.bak1` to `.bak3` in the journey folder.
+- Starting Wanderpost a second time opens the one that is already running.

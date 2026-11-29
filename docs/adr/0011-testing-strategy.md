@@ -17,26 +17,31 @@ Maps and LanguageTool can't be used in tests.
 - **API tests** with `node:test` against a real server process started per test file, with
   its own temporary settings folder (`WANDERPOST_HOME`), a free port (`WANDERPOST_PORT`) and a
   copy of a small fixture trip (CC0 photos with EXIF and GPS, a 6 s video).
-- **UI tests** with Playwright Test in Google Chrome (Chromium lacks H.264) against the same kind of server. Outside
-  services are replaced in the browser (`page.route`): WhatsApp by a fake publisher that marks
-  posts as sent on the server, maps by a fixed picture, places and spelling by empty answers.
+- **WhatsApp** is replaced in the server by `test/helpers/fake-publisher.js`
+  (`WANDERPOST_FAKE_PUBLISHER`): the real posting loop (`runPublish`) with a fake driver whose
+  behaviour a test controls (fail before or after Send, close the window, refuse a file). So
+  the server's whole publish path runs in API and UI tests. The loop itself is also
+  unit-tested with an in-memory driver.
+- **UI tests** with Playwright Test in Google Chrome (Chromium lacks H.264) against the same
+  kind of server. Maps, place names and spelling are replaced in the browser (`page.route`)
+  by a fixed picture and empty answers.
 - **CI** on GitHub Actions: everything on Linux; unit and API tests also on Windows.
 
-The server got only small hooks for this: two environment variables, exported helpers,
-ffmpeg found by its plain name off Windows, and an error handler on the browser start. For a
-normal start on Windows its behaviour is unchanged.
+The server got hooks for this: environment variables (`WANDERPOST_HOME`, `WANDERPOST_PORT`,
+`WANDERPOST_FAKE_PUBLISHER`), exported helpers, and an exchangeable driver for the
+publisher. ESLint runs in CI before the tests.
 
 ## Alternatives considered
 
 - **Jest or Vitest:** more features, but extra dependencies; `node:test` is enough.
 - **Splitting the browser scripts into modules first** to unit-test them: valuable, but a big
-  change; the UI tests protect the behaviour so that this can happen later (TD-02).
+  change; the UI tests protect the behaviour while it happens step by step (TD-02; the rules
+  are in `public/rules.js` now).
 
 ## Consequences
 
 - `npm test` runs everything locally in about a minute; CI checks every push.
-- The publish path is simulated in the browser, so neither the server's `publish/start` nor
-  `publisher.publish` (retries, "uncertain") is exercised
-  ([TD-05](../TECH-DEBT.md#td-05-the-publish-path-is-not-tested)). The real WhatsApp Web is
-  checked by hand with `dryRun` ([PUBLISHING.md](../PUBLISHING.md#testing-without-posting)).
+- The real WhatsApp Web page is not covered; it is checked by hand with `dryRun`
+  ([PUBLISHING.md](../PUBLISHING.md#testing-without-posting),
+  [TD-05](../TECH-DEBT.md#td-05-no-automated-check-against-the-real-whatsapp-web)).
 - Front-end logic is tested through the UI only, so failures point to a flow, not a function.

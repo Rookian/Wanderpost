@@ -25,12 +25,12 @@ is written right after WhatsApp confirmed the post.
 
 ## Consequences
 
-- An interrupted run continues with the posts that have no `sentAt`. This relies on `sentAt`
-  being written reliably; the known gaps (parallel writes, long texts sent in several parts)
-  are [TD-17](../TECH-DEBT.md#td-17-parallel-writes-lose-data) and
-  [TD-18](../TECH-DEBT.md#td-18-ways-a-post-can-still-go-out-twice).
-- The manifest's file names must stay inside the part folder; today they are not checked
-  ([TD-16](../TECH-DEBT.md#td-16-release-manifests-can-point-at-any-file-on-the-pc)).
+- An interrupted run continues with the posts that have no `sentAt`; for a long text sent in
+  several statuses, after the parts already out (`textsSent`).
+- The manifest's file names must be `NN_name.ext` inside the part folder; they are checked when
+  the manifest is written and again before publishing.
+- A release is only written when every file was made; a failed file leaves everything in the
+  draft, so the order of the posts is kept.
 - The release folder documents exactly what was posted, in which order, with which caption.
 - A post that was released but not yet sent can still be changed; the file is updated before
   publishing. Sent posts are locked (409).

@@ -20,8 +20,8 @@ The architecture serves three things, in this order:
 1. **Never lose or double-post anything.** Posts are irreversible and visible to friends and
    family. Every step writes its state to disk before the next one starts, and a post whose
    outcome is unknown is not sent again without asking (see
-   [ADR-0006](adr/0006-self-contained-release-folders.md)). This is the goal; the known gaps
-   are [TD-08, TD-17 to TD-20](TECH-DEBT.md).
+   [ADR-0006](adr/0006-self-contained-release-folders.md)). Files are written atomically
+   and one change at a time; the tests cover the ways this went wrong before.
 2. **The traveller's data stays theirs.** Media never leave the PC except the files posted to
    WhatsApp and, on request, one picture for the AI features. Everything about a journey lives
    next to its photos, in plain JSON files
@@ -90,7 +90,7 @@ flowchart TB
   subgraph pc["Traveller's Windows PC"]
     page["<b>Page</b><br/>[Container: HTML, CSS, plain JS]<br/>Releases, Pick, Compose,<br/>Review & publish"]:::container
     supervisor["<b>Supervisor</b><br/>[Container: Node.js process]<br/>node server.js: restarts the<br/>server on exit code 75"]:::container
-    server["<b>Server</b><br/>[Container: Node.js process]<br/>server.js --child: JSON API, media,<br/>ffmpeg jobs, releases, publisher.js"]:::container
+    server["<b>Server</b><br/>[Container: Node.js process]<br/>server.js --child, lib/, publisher.js:<br/>JSON API, media, ffmpeg jobs, releases"]:::container
     chrome["<b>WhatsApp window</b><br/>[Container: Chrome, own profile]<br/>whatsapp-profile/"]:::container
     ffmpeg["<b>ffmpeg / ffprobe</b><br/>[External binaries]<br/>thumbnails, previews,<br/>status videos, measuring"]:::container
     journey[("<b>Journey folder</b><br/>[Files]<br/>media, _*.json, *.cuts.json,<br/>WhatsApp/Releases/")]:::store
@@ -128,7 +128,7 @@ flowchart TB
 |---|---|---|
 | Page | `public/` | No framework, no bundler; scripts share one global scope, loaded in a fixed order ([ADR-0002](adr/0002-no-build-step-plain-browser-scripts.md)) |
 | Supervisor | `server.js` (without `--child`) | Starts the server and starts it again on exit code 75 ([ADR-0009](adr/0009-self-updating-server-with-supervisor.md)) |
-| Server | `server.js --child`, `publisher.js` | One Node.js process; the publisher is a module inside it |
+| Server | `server.js --child`, `lib/`, `publisher.js` | One Node.js process; the building blocks in `lib/` and the publisher are modules inside it |
 | WhatsApp window | Chrome with `whatsapp-profile/` | Started and driven by the publisher; one at a time |
 | Map page | `docs/map/` | Static page on GitHub Pages; the pins are in the link ([ADR-0010](adr/0010-day-map-page-on-github-pages.md)) |
 | Tools | `tools/shrink-part.js` | One-off maintenance script for old release parts |
@@ -140,16 +140,19 @@ flowchart TB
 
 ### 4.1 Server (`server.js`)
 
-`server.js` is one file, organised in sections (marked `// ---------- … ----------`). The
-components below are those sections, not separate modules.
+`server.js` holds the state, the API routes and the jobs, organised in sections (marked
+`// ---------- … ----------`); its building blocks are modules in `lib/`. The components
+below are those sections and modules.
 
 ```mermaid
 flowchart LR
   page["<b>Page</b><br/>[Container]"]:::container
 
-  subgraph srv["server.js"]
+  subgraph srv["server.js and lib/"]
     direction TB
+    guard["<b>Guard</b><br/>own host, own page,<br/>JSON only (ADR-0012)"]:::component
     http["<b>HTTP and routes</b><br/>routes table, errors with<br/>an HTTP status in err.code"]:::component
+    libs["<b>lib/</b><br/>dates, files (atomic, locks),<br/>video settings, platform, log"]:::component
     journeys["<b>Journeys and settings</b><br/>journeys, current folder,<br/>view state, keys"]:::component
     media["<b>Media scan and metadata</b><br/>EXIF, ffprobe, dates, GPS,<br/>folder watcher"]:::component
     marks["<b>Marks</b><br/>picks, hearts, turns, crops,<br/>grades, thumbnails, scenes"]:::component
@@ -160,7 +163,7 @@ flowchart LR
     publish["<b>Publish job</b><br/>one at a time, polled"]:::component
     export["<b>Originals export</b><br/>sent scenes without re-encoding"]:::component
     update["<b>Self-update</b><br/>watches own files,<br/>restart with exit code 75"]:::component
-    publisher["<b>Publisher</b><br/>publisher.js: posts items<br/>one by one, reports sent"]:::component
+    publisher["<b>Publisher</b><br/>publisher.js: runPublish loop<br/>+ WhatsApp driver"]:::component
   end
 
   journey[("<b>Journey folder</b>")]:::store
@@ -168,7 +171,8 @@ flowchart LR
   ffmpeg["<b>ffmpeg / ffprobe</b>"]:::container
   chrome["<b>WhatsApp window</b><br/>[Container]"]:::container
 
-  page -- "JSON over HTTP" --> http
+  page -- "JSON over HTTP" --> guard
+  guard --> http
   http --> journeys & media & marks & previews & places & aisp & releases & publish & export
   media -- reads --> journey
   marks -- "_*.json" --> journey
@@ -198,21 +202,27 @@ route and sends its result as JSON. A route signals a client error by throwing a
 Media (`/media`, `/thumb`, `/preview`, `/release-file`, `/daymap`) and the page's static files
 are served outside the table, with range support for video.
 
+**Who may call.** Before any route, `guard()` checks that the request is for this server
+(`Host`), comes from the app's own page (`X-Wanderpost` header, or its own `Origin` for
+beacons; nothing marked cross-site) and, for POST, is a JSON object
+([ADR-0012](adr/0012-protecting-the-local-api.md)).
+
 **File safety.** Only plain file names inside the open journey folder are accepted
-(`fileInFolder`), release and part names must match `RELEASE_RE` / `PART_RE`, and output names
-are checked (`statusFile`). Static files are served only from `public/`.
+(`fileInFolder`; marks only for files that exist), release and part names must match
+`RELEASE_RE` / `PART_RE`, and file names in a release must be `NN_name.ext` inside the part
+folder (`partFileName`, `statusFile`), also when they come from a manifest. Static files are
+served only from `public/`.
 
 **Long work runs as jobs.** Rendering a video, exporting originals and publishing can take
 minutes. The request starts a job and answers at once; the page polls the job
 (`/api/posts/video-job`, `/api/publish/status`, `/api/originals`). A dropped connection can't
 lose a finished result, and a repeated start of the same output joins the running job.
 
-**Journey JSON is written atomically.** Marks, `_posts.json` and release manifests go through
-`writeJsonAtomic` (temporary file, then rename), so a crash doesn't leave half a file. Not yet:
-`settings.json`, `places.json`, `captions.txt` and rendered files are written directly, and
-there is no lock against parallel writes to the same file
-([TD-08](TECH-DEBT.md#td-08-an-unreadable-settingsjson-is-replaced-by-an-empty-one),
-[TD-17](TECH-DEBT.md#td-17-parallel-writes-lose-data)).
+**Writing files** (`lib/files.js`). Files are written to a temporary file with its own name
+and renamed (`writeFileAtomic`, `writeJsonAtomic`), with retries while Windows holds a file.
+Every read-modify-write of a file runs under `withLock(file)`, one at a time, so parallel
+requests can't overwrite each other. `settings.json` is kept in memory and never overwritten
+when it can't be read; `_posts.json` keeps three backups.
 
 ### 4.2 Page (`public/`)
 
@@ -225,10 +235,11 @@ flowchart LR
     grade["<b>grade.js</b><br/>colour grade maths<br/>(shared with the server)"]:::component
     app["<b>app.js</b><br/>state, helpers, Pick view,<br/>viewer, timeline, crop, grade"]:::component
     textsplit["<b>textsplit.js</b><br/>long texts → statuses<br/>(shared with the publisher)"]:::component
+    rules["<b>rules.js</b><br/>days, pins, counts,<br/>cutting a release (unit-tested)"]:::component
     collage["<b>collage.js</b><br/>collage templates, editor"]:::component
     posts["<b>posts.js</b><br/>Compose, Releases, Review & publish,<br/>day intros, map summaries, making releases"]:::component
     journeysjs["<b>journeys.js</b><br/>journeys page, dialog"]:::component
-    splash ~~~ icons ~~~ grade ~~~ app ~~~ textsplit ~~~ collage ~~~ posts ~~~ journeysjs
+    splash ~~~ icons ~~~ grade ~~~ app ~~~ textsplit ~~~ rules ~~~ collage ~~~ posts ~~~ journeysjs
   end
   server["<b>Server</b><br/>[Container]"]:::container
 
@@ -238,6 +249,7 @@ flowchart LR
   posts -. "uses state, helpers" .-> app
   collage -. "is a kind of text post" .-> posts
   posts -.-> textsplit
+  posts -.-> rules
   app -.-> grade
 
   classDef person fill:#08427b,stroke:#052e56,color:#fff
@@ -261,13 +273,22 @@ them to the server as JPEG data URLs. The server makes **videos** with ffmpeg.
 
 ### 4.3 Publisher (`publisher.js`, a component of the server)
 
-A thin layer over Playwright: `open()` starts Chrome with the persistent profile
-`whatsapp-profile/`, `loginState()` reports `closed`, `loading`, `signin` or `ready`, and
-`publish(items, dir, onPosted, shouldStop, dryRun, onNote)` posts items one by one
-(`onNote` reports retries and slow sends). Controls are found by their
-accessible names (for example `Close status posting view`), not by screen positions. After
-Send it waits for WhatsApp's own confirmation before reporting the item as posted; the server
-then writes `sentAt` into `release.json`.
+Two layers:
+
+- **`runPublish(driver, items, dir, hooks)`**, the posting loop: posts items one by one,
+  retries before Send, marks failures after Send as `uncertain`, records each sent post
+  (`onPosted`) and each sent part of a long text (`onPart` → `textsSent`). It knows WhatsApp
+  only through a *driver* (`postOne`, `postTextOne`, `loginState`, …), so tests run it with a
+  fake one.
+- **The WhatsApp driver**: `open()` starts Chrome in English with the persistent profile
+  `whatsapp-profile/`, `loginState()` reports `closed`, `loading`, `signin` or `ready`, and
+  `postOne` / `postTextOne` operate WhatsApp Web. Controls are found by their accessible names
+  (for example `Close status posting view`), not by screen positions. After Send it waits
+  until "My status" shows a change (or "Sending" came and went) before the post counts as
+  sent; the server then writes `sentAt` into `release.json`.
+
+`publish(items, dir, onPosted, shouldStop, dryRun, onNote, onPart)` is `runPublish` with the
+WhatsApp driver; in tests the server loads `test/helpers/fake-publisher.js` instead.
 
 ---
 
@@ -338,9 +359,9 @@ stateDiagram-v2
 ```
 
 The rule behind it: a post is marked sent only after WhatsApp confirmed it, and a post whose
-fate is unknown is not sent again without asking the traveller. Known exceptions (a long text
-split into several statuses, a failure while writing `sentAt`, two starts at once) are
-[TD-18](TECH-DEBT.md#td-18-ways-a-post-can-still-go-out-twice).
+fate is unknown is not sent again without asking the traveller. A failure while writing
+`sentAt` counts as unknown too; a long text continues after its parts already out; two
+starts at once can't both run.
 
 ---
 
@@ -357,13 +378,17 @@ All journey data is in the journey folder; app-wide data is in the app folder (o
 | `<video>.cuts.json` | Scenes of a video: start, end, speed | `POST /api/scenes` |
 | `_species.json` | Animal names found by the AI model | `POST /api/identify` |
 | `_posts.json` | Captions, text posts, day intros, map summaries, collages, order, draft (format in the header of `public/posts.js`) | `POST /api/posts` |
+| `_posts.json.bak1` … `.bak3` | The last three versions of `_posts.json` (at most one new one per 10 minutes) | `POST /api/posts` |
 | `_exported.json` | Scenes already exported in original quality | originals export |
 | `WhatsApp/Releases/<date> release <n>/release.json` | Overview of the release | server |
-| `…/part 1 of 1/release.json` | Manifest: every file with key, caption, type, size, duration, `sentAt` | `POST /api/releases/manifest`, sent marks |
+| `…/part 1 of 1/release.json` | Manifest: every file with key, caption, type, size, duration, `sentAt`; `textsSent` for a long text partly out | `POST /api/releases/manifest`, sent marks, publishing |
+| `WhatsApp/Releases/_renders.json` | How each status video was made (scene, speed, turn, crop, colours, limits), for exact reuse | video rendering |
 | `…/part 1 of 1/captions.txt` | Captions to read (UTF-8 with BOM, CRLF) | `POST /api/posts/captions` |
-| `settings.json` (app) | Journeys, last journey, view state, API keys, `mapPageUrl`, `releaseLimits`, export folders | server |
+| `settings.json` (app) | Journeys, last journey, view state, API keys, `mapPageUrl`, `releaseLimits`, `aiModel`, export folders | server |
+| `last-publish.json` (app) | Why the last publishing stopped, for the page after a restart | publish job |
 | `places.json`, `maps/` (app) | Caches of place names and map images | server |
 | `whatsapp-profile/` (app) | Chrome profile with the WhatsApp Web sign-in | Chrome |
+| `wanderpost-previews/` (temp) | Thumbnails, previews, LUTs, `meta-cache.json` (video metadata); cleaned after 30 days or above 5 GB | server |
 
 A post's state is never stored twice: whether it is in a release and whether it was sent
 follows from the release manifests ([ADR-0006](adr/0006-self-contained-release-folders.md)).
@@ -374,13 +399,14 @@ follows from the release manifests ([ADR-0006](adr/0006-self-contained-release-f
 
 | Concept | How |
 |---|---|
-| **Dates** | Local `YYYY-MM-DDTHH:MM:SS` strings everywhere, so they sort as text and group by day. Order: EXIF / Apple creation date, then video `creation_time` (UTC, shown in the PC's time zone), then the file name, then the file date (marked ≈). |
-| **Caching** | Thumbnails and previews in the temp folder, place names in `places.json`, maps in `maps/`, video measurements in memory. All can be deleted. |
-| **Self-update** | The page reloads when `public/` changes; the server restarts (exit code 75, supervisor) when `server.js`, `publisher.js` or `public/grade.js` change, but not while a video job, publishing, identification or a preview runs, or if the new file has a syntax error. It doesn't wait for the originals export ([TD-10](TECH-DEBT.md#td-10-the-self-restart-ignores-some-jobs-job-state-lives-in-memory)). |
+| **Dates** | Local `YYYY-MM-DDTHH:MM:SS` strings everywhere, so they sort as text and group by day. Order: EXIF / Apple creation date, then video `creation_time` (UTC, shown in the time zone of the video's GPS position, else the PC's; [ADR-0013](adr/0013-video-times-in-the-time-zone-of-the-place.md)), then the file name, then the file date (marked ≈). |
+| **Caching** | Thumbnails, previews and video metadata in the temp folder (cleaned at start), place names in `places.json`, maps in `maps/`. All can be deleted. |
+| **Logging** | Fallbacks that keep the app going write one line per kind of problem to the console (`lib/log.js`). |
+| **Self-update** | The page reloads when `public/` changes; the server restarts (exit code 75, supervisor) when `server.js`, `publisher.js`, `lib/*.js`, `public/grade.js` or `public/textsplit.js` change, but not while any job runs, or if a changed file has a syntax error. A crash is restarted with a growing pause ([ADR-0009](adr/0009-self-updating-server-with-supervisor.md)). |
 | **Errors** | Routes throw errors with an HTTP status; the page shows the message in plain words. Errors that block a task stay until read. |
-| **Security** | The server listens on 127.0.0.1 only and checks file names from the page (`fileInFolder`, `releaseDir`, `statusFile`). API keys stay in `settings.json` (git-ignored) and are never sent back to the page. Open: any web page can call the API, the folder dialog can be injected into, and manifest file names are not checked ([TD-01, TD-15, TD-16](TECH-DEBT.md#critical)). |
+| **Security** | The server listens on 127.0.0.1 and answers only its own page (`guard`, [ADR-0012](adr/0012-protecting-the-local-api.md)); file names from the page and from manifests can't leave the journey folder; the folder dialog gets its path in an environment variable, never inside the script. API keys stay in `settings.json` (git-ignored) and are never sent back to the page. |
 | **Language** | UI in English; content for the audience (dates on intros, automatic texts, spelling) in German. |
-| **Testing** | Unit, API and UI tests; WhatsApp and outside services are simulated ([ADR-0011](adr/0011-testing-strategy.md), [CONTRIBUTING.md](../CONTRIBUTING.md#tests)). |
+| **Testing** | ESLint, unit, API and UI tests; WhatsApp is a fake driver behind the real publish path, outside services are simulated ([ADR-0011](adr/0011-testing-strategy.md), [CONTRIBUTING.md](../CONTRIBUTING.md#tests)). |
 
 ---
 
@@ -411,8 +437,8 @@ ports.
 |---|---|
 | WhatsApp Web changes its page | Controls found by accessible names; failures stop publishing with a clear reason; nothing is sent twice. Manual checks with `dryRun`. |
 | WhatsApp terms of service | Own account only, normal pace, one post after the other. |
-| Large single files (`posts.js`, `server.js`, `app.js`) | Tests around the behaviour first; splitting is tracked as debt ([TD-02](TECH-DEBT.md)). |
-| Lost or duplicated posts | Sent state written after each confirmed post; uncertain posts need the traveller's answer. Gaps: [TD-17, TD-18](TECH-DEBT.md#high). |
-| The local API is open to other web pages | Fix planned: [TD-01](TECH-DEBT.md#td-01-the-local-api-can-be-driven-by-any-web-page) (Critical). |
+| Large files (`posts.js`, `server.js`, `app.js`) | Building blocks and rules moved to `lib/` and `public/rules.js`; the rest step by step behind the tests ([TD-02](TECH-DEBT.md#td-02-large-files-and-one-global-scope-in-the-page)). |
+| Lost or duplicated posts | Sent state (and sent parts of long texts) written after each confirmed post; every unclear outcome needs the traveller's answer; files written atomically, one change at a time. |
+| Other web pages driving the app | `guard()` ([ADR-0012](adr/0012-protecting-the-local-api.md)), with API tests. |
 
 The full list of known weak spots, with priorities, is in [TECH-DEBT.md](TECH-DEBT.md).

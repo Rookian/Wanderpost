@@ -121,9 +121,11 @@ choose the folder with your trip's photos and videos, and start your first relea
 
 - Your API keys (Google, AI), your journeys and the signed-in WhatsApp Web session are stored
   only in the app folder (`settings.json`, `whatsapp-profile/`), which is excluded from git.
-- Picks, captions and releases are stored in the journey's own folder, next to the photos.
-- The app listens only on your own PC (127.0.0.1). It doesn't yet check which web page sends
-  it requests; see [TD-01](docs/TECH-DEBT.md#td-01-the-local-api-can-be-driven-by-any-web-page).
+- Picks, captions and releases are stored in the journey's own folder, next to the photos;
+  the captions file keeps its last three versions.
+- The app listens only on your own PC (127.0.0.1) and answers only its own page: other web
+  pages open in your browser can't use it
+  ([ADR-0012](docs/adr/0012-protecting-the-local-api.md)).
 
 ## WhatsApp limits used
 
@@ -141,9 +143,10 @@ The values can be changed with `"releaseLimits"` in `settings.json`.
 
 ```
 server.js        local web server: journeys, media, releases, ffmpeg, maps, publish jobs
+lib/             the server's building blocks: dates, files, video settings, platform, log
 publisher.js     publishing to WhatsApp Web (playwright-core with your installed Chrome)
 public/          the app in the browser: app.js (Pick, viewer), posts.js (Compose, Releases,
-                 Review & publish), collage.js, journeys.js, grade.js, textsplit.js, …
+                 Review & publish), rules.js, collage.js, journeys.js, grade.js, textsplit.js, …
 test/            unit, API and UI tests, with a small CC0 fixture trip
 tools/           helpers, e.g. shrink-part.js to shrink the videos of an old release part
 docs/            guide, publishing, PRD, architecture, ADRs, tech debt, map page

@@ -274,9 +274,10 @@ are implemented.
 | NFR-01 Privacy | Media never leave the PC except the files posted to WhatsApp and, on request, one downscaled picture to the user's AI provider. Map and place services get coordinates or a typed place name; LanguageTool gets captions and text posts. Keys and the WhatsApp session stay in the app folder and are excluded from git. |
 | NFR-02 Data ownership | Journey data lives in the journey folder next to the media (see section 11), so a journey can be moved or backed up with its folder. |
 | NFR-03 Safety | Originals are never modified. Destructive or irreversible actions ask first. |
-| NFR-04 Reliability | Publishing state is written after every confirmed post; interruptions (crash, closed window, lost connection) lose nothing, and a post whose outcome is unknown is not sent again without asking. Open gaps: [TD-17](TECH-DEBT.md#td-17-parallel-writes-lose-data), [TD-18](TECH-DEBT.md#td-18-ways-a-post-can-still-go-out-twice). |
+| NFR-04 Reliability | Publishing state is written after every confirmed post; interruptions (crash, closed window, lost connection) lose nothing, and a post whose outcome is unknown is not sent again without asking. Files are written atomically and one change at a time; `_posts.json` keeps three backups. |
 | NFR-05 Performance | Thumbnails and previews are made once and cached; long video renders run as server jobs that survive dropped connections. |
 | NFR-06 Language | The UI is English. Content for the audience (dates on intros, automatic texts, spelling) is German. |
+| NFR-07 Security | The app answers only its own page on the user's PC: other web pages in the same browser can't use it, and file names from the page or from release manifests can't reach outside the journey folder. |
 
 ## 11. Data and storage
 
@@ -310,5 +311,5 @@ Journey "Indonesia 2026", as of 24 November 2026:
 - Video quality is bounded by the 9.9 MB Web limit; long busy clips are split rather than kept whole.
 - WhatsApp re-compresses after upload; the final look on phones is not measured by the app.
 - Phone HDR videos are converted to normal video without colour conversion; colours can shift slightly.
-- Video times follow the PC's time zone, not the trip's ([TD-04](TECH-DEBT.md#td-04-video-times-depend-on-the-pcs-time-zone)).
+- Videos without GPS (many action cams and drones) are shown in the PC's time zone; videos with GPS in the time zone of the place.
 - Technical weak spots are tracked in the [technical debt register](TECH-DEBT.md); the architecture is described in [ARCHITECTURE.md](ARCHITECTURE.md).

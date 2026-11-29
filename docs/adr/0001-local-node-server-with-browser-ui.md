@@ -28,6 +28,6 @@ file and process work happens in the server; the page is the UI.
 
 - Easy to run and change: a text editor and Node.js are enough; changes show on reload.
 - The browser does what browsers do well (canvas rendering, video playback, layout).
-- Windows specifics live in the server (folder dialog through PowerShell, Explorer).
-- A local HTTP API is reachable by other pages in the same browser; it must protect itself
-  (see [TD-01](../TECH-DEBT.md)).
+- Windows specifics live in `lib/platform.js` (folder dialog through PowerShell, Explorer).
+- A local HTTP API is reachable by other pages in the same browser; it protects itself
+  ([ADR-0012](0012-protecting-the-local-api.md)).

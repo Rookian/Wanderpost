@@ -13,7 +13,8 @@ backs up trip folders (USB drives, Google Drive) and may open a journey on anoth
 Everything about a journey is stored in its folder, next to the media, as small JSON files
 (`_favorites.json`, `_posts.json`, `<video>.cuts.json`, …) and release folders under
 `WhatsApp/Releases/`. App-wide data (the journeys list, keys, caches) is in the app folder.
-Journey JSON files are written through `writeJsonAtomic` (temporary file, then rename).
+Files are written atomically (temporary file, then rename), one read-modify-write at a time
+per file (`lib/files.js`), and `_posts.json` keeps three backups.
 
 ## Alternatives considered
 
@@ -25,11 +26,11 @@ Journey JSON files are written through `writeJsonAtomic` (temporary file, then r
 ## Consequences
 
 - A journey is portable and self-contained; the files are readable without the app.
-- No migration tooling: `_posts.json` and `release.json` carry a `version` and the code reads
-  older shapes; the small mark files have no version.
-- No transactions and no locks: a step writes its file before the next one starts, and the
+- No migration tooling: the files carry a `version` and the code reads older shapes.
+- No transactions across files: a step writes its file before the next one starts, and the
   release manifests are the single source for "sent" ([ADR-0006](0006-self-contained-release-folders.md)).
-  Parallel writes to the same file can lose data
-  ([TD-17](../TECH-DEBT.md#td-17-parallel-writes-lose-data)), and `settings.json` is not yet
-  written atomically ([TD-08](../TECH-DEBT.md#td-08-an-unreadable-settingsjson-is-replaced-by-an-empty-one)).
+  Within one process, writes to the same file are queued; two app instances on the same
+  folder are prevented by the start (a second start opens the running app).
+- An unreadable `settings.json` is never overwritten: the app keeps working without saving and
+  says so.
 - The folder must not be shared by two journeys (enforced: 409).

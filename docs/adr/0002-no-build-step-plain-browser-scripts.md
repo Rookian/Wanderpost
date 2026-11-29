@@ -14,14 +14,16 @@ transpiler, framework) would add tooling, a compile step and many dependencies.
 The page is plain HTML, CSS and JavaScript in `public/`, loaded as classic scripts in a fixed
 order (`index.html`). There is no framework and no bundler. The only runtime dependency is
 `playwright-core` (for publishing); `@playwright/test` is a development dependency. Code
-that page and server share (`grade.js`, `textsplit.js`) is written to run in both.
+that page and server share (`grade.js`, `textsplit.js`) and the page's rules (`rules.js`) are
+written to run in both, so they can be unit-tested in Node. On the server, the building
+blocks are CommonJS modules in `lib/`.
 
 ## Alternatives considered
 
 - **React/Vue with Vite:** components and modules, but a build step, a dev server and a
   large dependency tree.
 - **ES modules without a bundler:** possible, and the natural next step if the scripts are
-  split up (see [TD-02](../TECH-DEBT.md)).
+  split up further (see [TD-02](../TECH-DEBT.md#td-02-large-files-and-one-global-scope-in-the-page)).
 
 ## Consequences
 
@@ -30,4 +32,4 @@ that page and server share (`grade.js`, `textsplit.js`) is written to run in bot
 - The scripts share one global scope, so dependencies between them are implicit and the load
   order matters. Large files (`posts.js`, `app.js`) are hard to test in isolation; the UI
   tests cover them instead ([ADR-0011](0011-testing-strategy.md)).
-- No type checking; JSDoc comments are the only help.
+- No type checking; JSDoc comments are the only help. ESLint runs in CI.

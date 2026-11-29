@@ -4,6 +4,37 @@ User-visible changes, newest first. Wanderpost is used from the repository, so c
 listed by date rather than by version number. The project started in October 2026 as
 "MediaPicker"; the history before 1 November 2026 is in the first commit.
 
+## 2026-11-29 (later)
+
+### Security
+- Other web pages open in the browser can no longer use the app: it answers only its own
+  page and only for its own address.
+- The folder dialog can't be tricked into running commands through a folder name.
+- A release can only contain files from its own folder.
+
+### Fixed
+- Picks made quickly one after the other were partly lost; parallel changes are now saved
+  one after the other.
+- Long captions with umlauts or emoji could come back with broken characters.
+- A wrong request could delete all captions; `_posts.json` now also keeps three backups.
+- A damaged `settings.json` was replaced by an empty one (journeys and keys lost); now it is
+  kept, and the app says so.
+- Ways a post could go out twice: a long text split into several statuses, a failure while
+  ticking a post, two starts at once, "sent" detected too early.
+- Video times followed the PC's time zone; now the time zone of the place (from GPS).
+- A video clip was sometimes reused although it had been made differently.
+- A release with a failed file posted later days first; now nothing becomes a release until
+  every file is made.
+- "Reveal folder" could stop the app outside Windows; the restart could cut an export short.
+
+### Changed
+- WhatsApp Web opens in English, which the publisher needs.
+- A crash restarts the app after a short pause; a second start opens the running app.
+- `tools/shrink-part.js` renders exactly like the app and works on any PC.
+- The map page loads Leaflet with an integrity check.
+- Developer side: building blocks in `lib/`, the page's rules in `public/rules.js`, ESLint
+  in CI, publishing tested end to end with a fake WhatsApp (about 110 tests).
+
 ## 2026-11-29
 
 ### Added

@@ -18,5 +18,7 @@ November 2026, and kept up to date from now on. Format: [template.md](template.m
 | [0009](0009-self-updating-server-with-supervisor.md) | The server updates itself, watched by a small supervisor | Accepted |
 | [0010](0010-day-map-page-on-github-pages.md) | Day-map links open an own static page with the pins in the link | Accepted |
 | [0011](0011-testing-strategy.md) | Tests: node:test for unit and API, Playwright for the UI, WhatsApp simulated | Accepted |
+| [0012](0012-protecting-the-local-api.md) | Protecting the local API: own host, own page, JSON only | Accepted |
+| [0013](0013-video-times-in-the-time-zone-of-the-place.md) | Video times in the time zone of the place | Accepted |
 
 New decision: copy the template, take the next number, add it to this table.
