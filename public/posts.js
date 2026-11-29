@@ -3034,7 +3034,7 @@ async function runOriginalsExport() {
     renderOriginalsJob(job);
     watchOriginals();
   } catch (err) {
-    origMessage(err instanceof TypeError ? 'The app on this PC doesn\'t answer. Is Statusbook still running?' : err.message);
+    origMessage(err instanceof TypeError ? 'The app on this PC doesn\'t answer. Is Wanderpost still running?' : err.message);
     $('#origDest').focus();
   } finally {
     go.disabled = false;

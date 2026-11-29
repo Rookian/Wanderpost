@@ -1,5 +1,5 @@
 @echo off
-title Statusbook
+title Wanderpost
 rem Double-click to start, or drag a folder onto this file to open it directly.
 where node >nul 2>nul
 if errorlevel 1 (

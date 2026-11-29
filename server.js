@@ -1,5 +1,5 @@
 'use strict';
-// Statusbook: a small local server for travel releases on WhatsApp Status. Each journey
+// Wanderpost: a small local server for travel releases on WhatsApp Status. Each journey
 // is one folder of photos and videos; in the browser you pick photos and cut video
 // scenes for a release, arrange the posts, and the server makes the files (within
 // WhatsApp's limits) and publishes them via WhatsApp Web (publisher.js). Uses Node's
@@ -783,7 +783,7 @@ async function osmPlace(lat, lon) {
   let res;
   try {
     res = await fetch(url, {
-      headers: { 'User-Agent': 'Statusbook/1.0 (personal photo tool)', 'Accept-Language': 'en' },
+      headers: { 'User-Agent': 'Wanderpost/1.0 (personal photo tool)', 'Accept-Language': 'en' },
       signal: AbortSignal.timeout(15000),
     });
   } catch {
@@ -841,7 +841,7 @@ async function findPlace(q) {
     res = apiKey
       ? await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(q)}&language=de&key=${encodeURIComponent(apiKey)}`, { signal: AbortSignal.timeout(15000) })
       : await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(q)}`, {
-        headers: { 'User-Agent': 'Statusbook/1.0 (personal photo tool)', 'Accept-Language': 'de' }, signal: AbortSignal.timeout(15000),
+        headers: { 'User-Agent': 'Wanderpost/1.0 (personal photo tool)', 'Accept-Language': 'de' }, signal: AbortSignal.timeout(15000),
       });
   } catch {
     throw new Error(`No connection to ${apiKey ? 'Google Maps' : 'OpenStreetMap'}`);
@@ -932,7 +932,7 @@ async function overpassNearby(lat, lon) {
     try {
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'User-Agent': 'Statusbook/1.0 (personal photo tool)', 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: { 'User-Agent': 'Wanderpost/1.0 (personal photo tool)', 'Content-Type': 'application/x-www-form-urlencoded' },
         body: 'data=' + encodeURIComponent(q),
         signal: AbortSignal.timeout(30000),
       });
@@ -1405,7 +1405,7 @@ async function checkExportDest(input) {
   const raw = String(input || '').trim().replace(/^"(.*)"$/, '$1').trim();
   if (!raw) throw bad('Choose the folder for the scenes first.');
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
-    throw bad('That is a web address. Statusbook writes to a folder on this PC: for Google Drive, choose your Drive folder here (it needs Google Drive for desktop), for example G:\\My Drive\\Bali.');
+    throw bad('That is a web address. Wanderpost writes to a folder on this PC: for Google Drive, choose your Drive folder here (it needs Google Drive for desktop), for example G:\\My Drive\\Bali.');
   }
   if (!path.isAbsolute(raw)) throw bad('Give the whole path of the folder, starting with its drive, for example D:\\Sent scenes. "Browse …" fills it in for you.');
   const dest = path.resolve(raw);
@@ -1421,7 +1421,7 @@ async function checkExportDest(input) {
     if (err.code === 'EACCES' || err.code === 'EPERM') throw bad('Windows doesn\'t allow making a folder there. Choose another place.');
     throw bad(`This folder can't be used: ${err.message}`);
   }
-  const probe = path.join(dest, `.statusbook-${crypto.randomBytes(4).toString('hex')}.tmp`);
+  const probe = path.join(dest, `.wanderpost-${crypto.randomBytes(4).toString('hex')}.tmp`);
   try {
     await fsp.writeFile(probe, '');
     await fsp.unlink(probe);
@@ -1719,7 +1719,7 @@ async function checkSpelling(texts) {
   try {
     res = await fetch(SPELL_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Statusbook/1.0 (personal photo tool)' },
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Wanderpost/1.0 (personal photo tool)' },
       body: new URLSearchParams({ text: joined, language: 'de-DE', disabledCategories: 'TYPOGRAPHY', disabledRules: 'WHITESPACE_RULE' }),
       signal: AbortSignal.timeout(30000),
     });
@@ -2370,7 +2370,7 @@ function listen(port) {
   server.listen(port, '127.0.0.1', () => {
     server.removeAllListeners('error');
     const url = `http://localhost:${port}/`;
-    console.log(`Statusbook is running at ${url}`);
+    console.log(`Wanderpost is running at ${url}`);
     console.log('Close this window to stop it.');
     if (!process.argv.includes('--no-browser')) {
       spawn('explorer.exe', [url], { detached: true, stdio: 'ignore' }).unref();

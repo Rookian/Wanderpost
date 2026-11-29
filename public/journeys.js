@@ -19,7 +19,7 @@ async function loadJourneys() {
   journeys.list = r.journeys;
   journeys.current = r.journeys.find(j => j.id === r.current) || null;
   $('#journeyName').textContent = journeys.current ? journeys.current.name : '';
-  document.title = journeys.current ? `${journeys.current.name} · Statusbook` : 'Statusbook';
+  document.title = journeys.current ? `${journeys.current.name} · Wanderpost` : 'Wanderpost';
 }
 
 // ---------- the list ----------

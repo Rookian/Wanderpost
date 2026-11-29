@@ -5,9 +5,9 @@
   const el = document.getElementById('splash');
   if (!el) return;
   let seen = false;
-  try { seen = sessionStorage.getItem('statusbook-splash') === '1'; } catch { /* storage unavailable */ }
+  try { seen = sessionStorage.getItem('wanderpost-splash') === '1'; } catch { /* storage unavailable */ }
   if (seen) { el.remove(); return; }
-  try { sessionStorage.setItem('statusbook-splash', '1'); } catch { /* storage unavailable */ }
+  try { sessionStorage.setItem('wanderpost-splash', '1'); } catch { /* storage unavailable */ }
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const show = still ? 700 : 2900;    // the logo is complete after about 2.3 s
   const hide = () => {

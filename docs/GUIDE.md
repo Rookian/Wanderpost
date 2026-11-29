@@ -1,4 +1,4 @@
-# Statusbook: user guide
+# Wanderpost: user guide
 
 Put together WhatsApp Status releases from the photos and videos of a trip: start a
 release, pick photos and cut video scenes for it, arrange the posts, create the release

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-label="Statusbook: travel releases for your WhatsApp Status">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-label="Wanderpost: share your moments from the far side of the world">
   <defs>
     <linearGradient id="lagoon" x1="0" y1="0" x2="1" y2="0.35">
       <stop offset="0" stop-color="#0e8fa0"/>
@@ -20,7 +20,7 @@
     <path d="M0 244 C 120 234 280 258 440 248 S 720 230 900 246 S 1100 256 1200 244 V300 H0Z" fill="url(#stone)"/>
     <path d="M0 244 C 120 234 280 258 440 248 S 720 230 900 246 S 1100 256 1200 244" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
   </g>
-  <!-- the Statusbook logo: the sun, a palm and an open book, in a ring -->
+  <!-- the Wanderpost logo: the sun, a palm and an open book, in a ring -->
   <g transform="translate(46 52) scale(.86)">
   <circle cx="48" cy="48" r="44" fill="none" stroke="#ffffff" stroke-width="4.5"/>
   <circle cx="67" cy="34" r="8.5" fill="#ffffff" fill-opacity=".5"/>
@@ -38,6 +38,6 @@
   <path d="M19 72c9-4.2 19-4.2 29 1.6 10-5.8 20-5.8 29-1.6" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M48 73.6v7" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
   </g>
-  <text x="150" y="128" font-family="Segoe UI Variable, Segoe UI, Helvetica, Arial, sans-serif" font-size="64" font-weight="700" fill="#ffffff">Statusbook</text>
-  <text x="152" y="170" font-family="Segoe UI Variable, Segoe UI, Helvetica, Arial, sans-serif" font-size="24" fill="#ffffff" fill-opacity=".9">Travel releases for your WhatsApp Status</text>
+  <text x="150" y="128" font-family="Segoe UI Variable, Segoe UI, Helvetica, Arial, sans-serif" font-size="64" font-weight="700" fill="#ffffff">Wanderpost</text>
+  <text x="152" y="170" font-family="Segoe UI Variable, Segoe UI, Helvetica, Arial, sans-serif" font-size="24" fill="#ffffff" fill-opacity=".9">Share your moments from the far side of the world</text>
 </svg>

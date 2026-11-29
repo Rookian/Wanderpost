@@ -5,7 +5,7 @@
   <!-- The browser must not translate the app: it would rewrite buttons and captions. -->
   <meta name="google" content="notranslate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Statusbook</title>
+  <title>Wanderpost</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -31,8 +31,8 @@
         <circle class="sp-nut" style="--i:1" cx="45.5" cy="37" r="2.1"/>
         <circle class="sp-nut" style="--i:2" cx="43.6" cy="39.8" r="2"/>
       </svg>
-      <div class="splash-name">Statusbook</div>
-      <div class="splash-tag">Travel releases for your WhatsApp Status</div>
+      <div class="splash-name">Wanderpost</div>
+      <div class="splash-tag">Share your moments from the far side of the world</div>
     </div>
     <svg class="splash-waves" viewBox="0 0 2400 120" preserveAspectRatio="none">
       <path class="sw1" d="M0 40 C 140 22 260 58 420 44 S 700 18 860 36 S 1080 62 1200 40 C 1340 22 1460 58 1620 44 S 1900 18 2060 36 S 2280 62 2400 40 V120 H0Z"/>
@@ -50,7 +50,7 @@
     </svg>
     <div class="head">
       <!-- On the journeys page: the title and "New journey". In a journey: its name, then its steps. -->
-      <img class="brand" src="logo.svg" alt="Statusbook">
+      <img class="brand" src="logo.svg" alt="Wanderpost">
       <h1 class="journeys-only">Your journeys</h1>
       <button id="journeysBtn" class="in-journey quiet" title="All your journeys"><span data-icon="back"></span>Journeys</button>
       <div class="in-journey title">
@@ -386,7 +386,7 @@
     <p class="muted">To get place names from Google, you need your own Google Maps API key:</p>
     <ol class="steps">
       <li>Open the <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console</a> and sign in with your Google account.</li>
-      <li>Create a project: project picker in the top bar → <b>New project</b>, e.g. "Statusbook".</li>
+      <li>Create a project: project picker in the top bar → <b>New project</b>, e.g. "Wanderpost".</li>
       <li>Set up billing when asked (<b>Billing</b>). Google requires a billing account even for the free amount.</li>
       <li>Turn on the <a href="https://console.cloud.google.com/apis/library/geocoding-backend.googleapis.com" target="_blank" rel="noopener">Geocoding API</a>: click <b>Enable</b>.</li>
       <li><b>APIs &amp; Services → Credentials → Create credentials → API key</b>, then copy the key.</li>
@@ -407,7 +407,7 @@
   <dialog id="aiDlg">
     <h2>Identify animals</h2>
     <p id="aiStatus"></p>
-    <p class="muted">Statusbook can ask an AI model what fish or other animal a photo or video frame shows.
+    <p class="muted">Wanderpost can ask an AI model what fish or other animal a photo or video frame shows.
       You need your own API key from one of these providers:</p>
     <ol class="steps">
       <li><b>Claude</b>: <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com → API keys</a></li>

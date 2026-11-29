@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="Statusbook: travel releases for your WhatsApp Status" width="100%">
+  <img src="docs/banner.svg" alt="Wanderpost: share your moments from the far side of the world" width="100%">
 </p>
 
 <p align="center">
@@ -8,8 +8,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/statusbook-demo.gif" alt="Statusbook in 40 seconds: pick photos and video scenes, add captions, day intros and collages, then publish to WhatsApp Status" width="100%">
-  <br><sub>40-second tour with demo pictures: pick, compose, review &amp; publish.</sub>
+  <img src="docs/wanderpost-demo.webp" alt="Wanderpost in 40 seconds: pick photos and video scenes, add captions, day intros and collages, then publish to WhatsApp Status" width="100%">
+  <br><sub>40-second tour with CC0 stock photos (<a href="docs/DEMO-CREDITS.md">credits</a>): pick, compose, review &amp; publish.</sub>
 </p>
 
 ---
@@ -47,7 +47,7 @@ Inside a journey you put together **releases**, the batches you post to your Sta
 | **1. New release** | Start the next release of the journey. There is always one draft at a time. |
 | **2. Pick** | Browse every photo and video by day. **F** picks a photo or a whole video, **I** / **O** mark a scene in a video. Files that went out in an earlier release are locked, so nothing is posted twice. |
 | **3. Arrange** | Each pick is a post. Write captions, add text posts, put the posts in order, and add a **day intro** (date, map with a pin for every spot, Google Maps link). |
-| **4. Review & publish** | Choose up to which day you publish now (the first two days of the draft by default; the later days stay in the draft for the next release). A short review in one window: the posts in order, posts without a caption, long videos that get split, and a spelling check. Then one click on **Publish**: Statusbook makes the files (photos scaled if needed, scenes cut to MP4 under 9.9 MB, long scenes split into 90-second pieces) and posts them to your WhatsApp Status through WhatsApp Web, one after the other, in order and with captions. Each post is ticked as sent; you can stop at any time and publish the rest later. |
+| **4. Review & publish** | Choose up to which day you publish now (the first two days of the draft by default; the later days stay in the draft for the next release). A short review in one window: the posts in order, posts without a caption, long videos that get split, and a spelling check. Then one click on **Publish**: Wanderpost makes the files (photos scaled if needed, scenes cut to MP4 under 9.9 MB, long scenes split into 90-second pieces) and posts them to your WhatsApp Status through WhatsApp Web, one after the other, in order and with captions. Each post is ticked as sent; you can stop at any time and publish the rest later. |
 
 ## Features
 
@@ -98,10 +98,10 @@ Inside a journey you put together **releases**, the batches you post to your Sta
 **Install and run**
 ```
 git clone <this repository>
-cd statusbook
+cd wanderpost
 npm install
 ```
-Then double-click **Start.bat**. Your browser opens with Statusbook; create a journey,
+Then double-click **Start.bat**. Your browser opens with Wanderpost; create a journey,
 choose the folder with your trip's photos and videos, and start your first release.
 
 ## Privacy
@@ -146,7 +146,7 @@ Start.bat        starts the server and opens the browser
 
 ## Good to know
 
-Statusbook is a personal project and is not affiliated with, endorsed by, or connected to
+Wanderpost is a personal project and is not affiliated with, endorsed by, or connected to
 WhatsApp or Meta. Publishing works by operating WhatsApp Web in a normal Chrome window, the
 same way you would by hand; it only posts what you confirm, to your own Status. Automating
 WhatsApp Web may not be covered by WhatsApp's terms, and it can stop working whenever

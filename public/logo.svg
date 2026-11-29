@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Statusbook">
-  <!-- Statusbook: the sun, a palm and an open book, in a ring -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Wanderpost">
+  <!-- Wanderpost: the sun, a palm and an open book, in a ring -->
   <circle cx="48" cy="48" r="44" fill="none" stroke="#ffffff" stroke-width="4.5"/>
   <circle cx="67" cy="34" r="8.5" fill="#ffffff" fill-opacity=".5"/>
   <path d="M41 34C43 44 47 56 46.5 71L53 71C53 56 48 43 45.6 34Z" fill="#ffffff"/>

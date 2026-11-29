@@ -1,8 +1,8 @@
 {
-  "name": "statusbook",
+  "name": "wanderpost",
   "version": "1.0.0",
   "private": true,
-  "description": "Statusbook: travel releases for your WhatsApp Status",
+  "description": "Wanderpost: share your moments from the far side of the world",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

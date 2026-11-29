@@ -1,8 +1,8 @@
-# Statusbook: Product Requirements Document
+# Wanderpost: Product Requirements Document
 
 | | |
 |---|---|
-| **Product** | Statusbook (repository: `statusbook`, folder: `MediaPicker`) |
+| **Product** | Wanderpost (repository: `wanderpost`, folder: `MediaPicker`) |
 | **Document type** | PRD, as built: describes the product as it is today, not a roadmap |
 | **Status** | Current as of 27 November 2026 |
 | **Owner** | Alex (product owner and only user so far) |
@@ -13,7 +13,7 @@
 
 ## 1. Summary
 
-Statusbook turns the photos and videos of a trip into a series of WhatsApp Status posts.
+Wanderpost turns the photos and videos of a trip into a series of WhatsApp Status posts.
 The traveler picks the best moments on a PC, cuts video scenes, writes captions, adds day
 intros, maps and collages, and publishes everything to WhatsApp Status in the right order,
 within WhatsApp's limits, in one click.
