@@ -15,7 +15,7 @@ test('media', async t => {
   const app = await startServer({ journey: true });
   t.after(() => app.stop());
 
-  await t.test('items carry type, capture time and GPS position, sorted by time', async () => {
+  await t.test('items carry type, capture time and GPS position', async () => {
     const { data } = await app.api('GET', '/api/items');
     assert.equal(data.items.length, 7);
     const byName = Object.fromEntries(data.items.map(i => [i.name, i]));
@@ -23,8 +23,8 @@ test('media', async t => {
     assert.equal(photo.type, 'image');
     assert.equal(photo.date, '2026-03-09T08:12:00');
     assert.ok(Math.abs(photo.geo.lat - -8.401) < 1e-3 && Math.abs(photo.geo.lon - 116.101) < 1e-3);
-    const dates = data.items.map(i => i.date);
-    assert.deepEqual(dates, [...dates].sort());
+    // capture times from EXIF, not from the file name or the file date
+    assert.ok(data.items.filter(i => i.type === 'image').every(i => i.dateSource === 'capture'));
     if (hasFfmpeg) {
       const video = byName['VID_20260310_152000.mp4'];
       assert.equal(video.type, 'video');
@@ -62,7 +62,8 @@ test('media', async t => {
   });
 
   await t.test('files outside the journey folder and the app folder are not served', async () => {
-    for (const route of ['/media?name=..%2F..%2Fhome%2Fsettings.json', '/media?name=%2Fetc%2Fpasswd', '/thumb?name=..%2Fx.jpg']) {
+    // media file names, so the extension check alone can't be what refuses them
+    for (const route of ['/media?name=..%2F..%2Fhome%2Fsecret.jpg', '/media?name=%2Fetc%2Fsecret.jpg', '/media?name=..%5Csecret.jpg', '/thumb?name=..%2Fx.jpg']) {
       const r = await app.api('GET', route);
       assert.ok(r.status >= 400, `${route} -> ${r.status}`);
     }

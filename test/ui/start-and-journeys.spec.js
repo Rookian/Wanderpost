@@ -53,15 +53,18 @@ test('journeys: create a second journey, switch, rename and remove it', async ({
   await page.locator('#journeyList').getByRole('heading', { name: 'Test Trip' }).click();
   await expect(page.locator('#journeyName')).toHaveText('Test Trip');
 
-  // rename the second one, then remove it from the list (its folder stays)
-  const { journeys } = (await app.api('GET', '/api/journeys')).data;
-  const lombok = journeys.find(j => j.name === 'Lombok weekend');
-  await app.api('POST', '/api/journeys/update', { id: lombok.id, name: 'Lombok' });
+  // rename the second one in its ⚙ dialog, then remove it from the list (its folder stays)
   await page.locator('#journeysBtn').click();
+  const card = page.locator('#journeyList .jcard', { has: page.getByRole('heading', { name: 'Lombok weekend' }) });
+  await card.getByTitle('Journey settings: name, folder').click();
+  await page.locator('#journeyNameInput').fill('Lombok');
+  await page.locator('#journeySave').click();
   await expect(page.locator('#journeyList').getByRole('heading', { name: 'Lombok', exact: true })).toBeVisible();
-  await app.api('POST', '/api/journeys/remove', { id: lombok.id });
-  await page.reload();
-  await page.locator('#journeysBtn').click();
-  await expect(page.locator('#journeyList')).not.toContainText('Lombok');
+  await page.locator('#journeyList .jcard', { has: page.getByRole('heading', { name: 'Lombok', exact: true }) })
+    .getByTitle('Journey settings: name, folder').click();
+  page.once('dialog', d => { expect(d.message()).toContain('Only the entry in this list goes'); d.accept(); });
+  await page.locator('#journeyRemove').click();
+  await expect(page.locator('#journeyList').getByRole('heading', { name: 'Lombok', exact: true })).toHaveCount(0);
+  expect((await app.api('GET', '/api/journeys')).data.journeys.map(j => j.name)).toEqual(['Test Trip']);
   expect(fs.existsSync(path.join(second, 'IMG_20260309_081200.jpg'))).toBe(true);
 });

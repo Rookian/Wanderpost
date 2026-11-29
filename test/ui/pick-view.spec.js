@@ -2,7 +2,7 @@
 // The pick view's keyboard: turning, hearts, the favorites filter and scenes in slow motion.
 const fs = require('fs');
 const path = require('path');
-const { test, expect } = require('./fixtures');
+const { test, expect, seek } = require('./fixtures');
 
 const readJson = (dir, f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } };
 
@@ -31,13 +31,15 @@ test('a video scene in slow motion', async ({ page, app }) => {
   await page.locator('#list .tile:has-text("VID_20260310_152000.mp4")').click();
   await page.keyboard.press('s');                     // slower: 3/4
   await page.keyboard.press('s');                     // 1/2
-  await page.keyboard.press('Space');
-  await page.waitForTimeout(1500);
+  await seek(page, 1);
   await page.keyboard.press('i');
-  await page.waitForTimeout(1500);
+  await seek(page, 4);
   await page.keyboard.press('o');
   await expect.poll(() => {
     const cuts = readJson(app.trip, 'VID_20260310_152000.mp4.cuts.json');
-    return cuts && cuts.scenes && cuts.scenes[0] && cuts.scenes[0].speed;
-  }).toBe(0.5);
+    return cuts && cuts.scenes && cuts.scenes[0];
+  }).toMatchObject({ speed: 0.5 });
+  const scene = readJson(app.trip, 'VID_20260310_152000.mp4.cuts.json').scenes[0];
+  expect(scene.start).toBeCloseTo(1, 1);
+  expect(scene.end).toBeCloseTo(4, 1);
 });

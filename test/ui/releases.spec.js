@@ -31,14 +31,14 @@ test('marking a whole release as sent asks first', async ({ page, app }) => {
   // cancelled: nothing changes
   page.once('dialog', d => { expect(d.message()).toContain('Mark all 2 posts'); d.dismiss(); });
   await mark.click();
-  await page.waitForTimeout(300);
+  await expect(page.getByText('0 photos, 0 videos · in 1 release · 2 more not sent yet')).toBeVisible();
   expect(await sentCount(app)).toBe(0);
 
   // confirmed: both posts are sent, and the page says so
   page.once('dialog', d => d.accept());
   await mark.click();
   await expect.poll(() => sentCount(app)).toBe(2);
-  await expect(page.getByText(/2 photos and videos sent|2 photos, 0 videos/).first()).toBeVisible();
+  await expect(page.getByText('2 photos, 0 videos · in 1 release')).toBeVisible();
 
   // and back, again with a question
   page.once('dialog', d => { expect(d.message()).toContain('Remove the "sent" ticks'); d.accept(); });

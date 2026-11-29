@@ -4,7 +4,7 @@
 // (simulated) WhatsApp, and see the release as sent.
 const fs = require('fs');
 const path = require('path');
-const { test, expect } = require('./fixtures');
+const { test, expect, seek } = require('./fixtures');
 
 const readJson = (dir, f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } };
 const tile = name => `#list .tile:has-text("${name}")`;
@@ -24,10 +24,9 @@ test('pick, compose, review & publish a release', async ({ page, app }) => {
     await expect.poll(() => (readJson(app.trip, '_favorites.json') || {}).favorites)
       .toEqual(['IMG_20260309_081200.jpg', 'IMG_20260309_094000.jpg', 'IMG_20260309_183500.jpg']);
     await page.locator(tile('VID_20260310_152000.mp4')).click();
-    await page.keyboard.press('Space');
-    await page.waitForTimeout(1200);
+    await seek(page, 1);
     await page.keyboard.press('i');
-    await page.waitForTimeout(1200);
+    await seek(page, 3.5);
     await page.keyboard.press('o');
     await expect.poll(() => {
       const cuts = readJson(app.trip, 'VID_20260310_152000.mp4.cuts.json');

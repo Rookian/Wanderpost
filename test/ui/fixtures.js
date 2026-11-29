@@ -65,4 +65,12 @@ const test = base.test.extend({
   },
 });
 
-module.exports = { test, expect: base.expect };
+/** Moves the video in the viewer to t seconds, without playing it (steady in CI). */
+async function seek(page, t) {
+  await page.locator('#stage video').evaluate(async (v, t) => {
+    if (v.readyState < 1) await new Promise(r => v.addEventListener('loadedmetadata', r, { once: true }));
+    v.currentTime = t;
+    await new Promise(r => v.addEventListener('seeked', r, { once: true }));
+  }, t);
+}
+module.exports = { test, expect: base.expect, seek };

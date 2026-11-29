@@ -12,7 +12,7 @@ You need Node.js 22 or newer, ffmpeg on the `PATH`, and Git.
 git clone https://github.com/Rookian/Wanderpost
 cd Wanderpost
 npm install
-npx playwright install chromium      # once, for the UI tests
+npx playwright install chrome        # once, for the UI tests (skip if Google Chrome is installed)
 ```
 
 `npm start` (or `Start.bat` on Windows) runs the app on http://localhost:4870/. To run it
@@ -23,6 +23,15 @@ WANDERPOST_HOME=/tmp/wp WANDERPOST_PORT=4900 node server.js --no-restart --no-br
 ```
 
 (In PowerShell: `$env:WANDERPOST_HOME='C:\temp\wp'; $env:WANDERPOST_PORT=4900; node server.js --no-restart --no-browser`.)
+
+Careful with a development instance:
+- Create the `WANDERPOST_HOME` folder first; the server doesn't create it, and settings are
+  silently not saved otherwise.
+- `whatsapp-profile/` is still the one in the app folder: a development instance is signed in
+  as your real WhatsApp account and **can post to your real Status**, and it can't run while
+  the normal app has the WhatsApp window open
+  ([TD-25](docs/TECH-DEBT.md#td-25-a-development-instance-shares-the-real-whatsapp-profile)).
+  Use the `dryRun` option, or don't open the WhatsApp window.
 
 | Variable / flag | Effect |
 |---|---|
@@ -38,7 +47,7 @@ WANDERPOST_HOME=/tmp/wp WANDERPOST_PORT=4900 node server.js --no-restart --no-br
 npm test                 # all: unit, API, UI
 npm run test:unit        # node:test, pure functions (about 1 s)
 npm run test:api         # node:test against a real server process (about 10 s)
-npm run test:ui          # Playwright in Chromium (about 1 min)
+npm run test:ui          # Playwright in Google Chrome (about 1 min)
 npm run test:ui:report   # open the last UI test report
 ```
 
@@ -60,7 +69,8 @@ How the tests are built ([ADR-0011](docs/adr/0011-testing-strategy.md)):
   picture), place names and spelling (empty answers). The test fails if the page throws an
   error. Use `test.use({ skipSplash: false })` to see the start animation.
 - Tests that need ffmpeg skip themselves when it is missing.
-- To use an installed Chrome instead of Playwright's Chromium: `CHROME_PATH=/path/to/chrome`.
+- The UI tests run in Google Chrome (`channel: 'chrome'`), because Playwright's Chromium can't
+  play H.264 videos. A Chrome somewhere else: `CHROME_PATH=/path/to/chrome`.
 
 Writing a test:
 
