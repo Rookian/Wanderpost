@@ -76,9 +76,11 @@ const cropKey = c => (c ? [c.x, c.y, c.w, c.h].join(',') : '');
 const rotOf = name => { const it = state.items.find(x => x.name === name); return (it && it.rotate) || 0; };
 const rotClass = r => (r ? ` rot r${r}` : '');
 
+// Every API call carries X-Wanderpost: the server refuses API calls without it, so other
+// web pages can't drive the app (see guard() in server.js).
 async function api(url, body) {
-  const opts = body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  const opts = body === undefined ? { headers: { 'X-Wanderpost': '1' } } : {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Wanderpost': '1' }, body: JSON.stringify(body),
   };
   const res = await fetch(url, opts);
   const data = await res.json().catch(() => ({}));
@@ -2058,6 +2060,8 @@ function init() {
   api('/api/state').then(s => {
     state.mapPageUrl = s.mapPageUrl || null;
     if (!s.ffmpeg) toast('ffmpeg not found: scenes cannot be exported');
+    // Rare and important (journeys and keys would be lost otherwise): stays until read.
+    if (s.settingsProblem) alert(s.settingsProblem);
   }).catch(() => {});
 }
 

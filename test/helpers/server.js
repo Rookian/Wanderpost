@@ -19,20 +19,31 @@ const freePort = () => new Promise((resolve, reject) => {
 /**
  * @param {object} [opts]
  * @param {boolean} [opts.journey]  create the journey "Test Trip" on a copy of the fixture trip
- * @param {object}  [opts.settings] extra settings.json content
+ * @param {object|string} [opts.settings] settings.json content (a string is written as is)
+ * @param {object}  [opts.whatsapp] how the fake WhatsApp behaves (see fake-publisher.js)
+ * @param {boolean} [opts.createHome] false: leave WANDERPOST_HOME for the server to create
  */
 async function startServer(opts = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wanderpost-test-'));
   const home = path.join(base, 'home');
   const trip = path.join(base, 'Test Trip');
-  fs.mkdirSync(home);
+  if (opts.createHome !== false) fs.mkdirSync(home);
   fs.cpSync(FIXTURE_TRIP, trip, { recursive: true });
-  if (opts.settings) fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify(opts.settings, null, 2));
+  if (opts.settings !== undefined) {
+    fs.writeFileSync(path.join(home, 'settings.json'), typeof opts.settings === 'string' ? opts.settings : JSON.stringify(opts.settings, null, 2));
+  }
+  // WhatsApp Web is replaced by test/helpers/fake-publisher.js; plan.json says how it behaves.
+  const planFile = path.join(base, 'whatsapp-plan.json');
+  const postedLog = path.join(base, 'whatsapp-posted.log');
+  fs.writeFileSync(planFile, JSON.stringify({ login: 'ready', delayMs: 50, fail: {}, ...(opts.whatsapp || {}) }));
   const port = await freePort();
   const proc = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--no-restart', '--no-browser'], {
     cwd: ROOT,
     // Fixture videos store their time in UTC like cameras do; the trip is in UTC+8.
-    env: { ...process.env, WANDERPOST_HOME: home, WANDERPOST_PORT: String(port), TZ: 'Asia/Makassar' },
+    env: {
+      ...process.env, WANDERPOST_HOME: home, WANDERPOST_PORT: String(port), TZ: 'Asia/Makassar',
+      WANDERPOST_FAKE_PUBLISHER: path.join(__dirname, 'fake-publisher.js'), WANDERPOST_FAKE_PLAN: planFile, WANDERPOST_FAKE_LOG: postedLog,
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -47,7 +58,8 @@ async function startServer(opts = {}) {
 
   async function api(method, route, body) {
     const res = await fetch(url + route, {
-      method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
+      method, headers: { 'X-Wanderpost': '1', ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+      body: method === 'POST' ? JSON.stringify(body || {}) : undefined,
     });
     const text = await res.text();
     let data; try { data = JSON.parse(text); } catch { data = text; }
@@ -70,7 +82,17 @@ async function startServer(opts = {}) {
     fs.rmSync(base, { recursive: true, force: true, maxRetries: 3 });
   }
 
-  return { url, port, home, trip, journey, api, stop, log: () => log };
+  const whatsapp = {
+    /** Changes how the fake WhatsApp behaves (merged into plan.json). */
+    plan: patch => {
+      const cur = JSON.parse(fs.readFileSync(planFile, 'utf8'));
+      fs.writeFileSync(planFile, JSON.stringify({ ...cur, ...patch, fail: { ...cur.fail, ...(patch.fail || {}) } }));
+    },
+    /** Labels of the posts that "went out", in order. */
+    posted: () => (fs.existsSync(postedLog) ? fs.readFileSync(postedLog, 'utf8').split('\n').filter(Boolean) : []),
+  };
+
+  return { url, port, home, trip, journey, api, stop, whatsapp, log: () => log };
 }
 
 module.exports = { startServer, ROOT, FIXTURE_TRIP };

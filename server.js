@@ -12,7 +12,9 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
-const publisher = require('./publisher');
+// Tests replace WhatsApp Web with a fake (test/helpers/fake-publisher.js) that runs the
+// same posting loop; normal starts always use the real publisher.
+const publisher = require(process.env.WANDERPOST_FAKE_PUBLISHER ? path.resolve(process.env.WANDERPOST_FAKE_PUBLISHER) : './publisher');
 
 const APP_DIR = __dirname;
 const PUBLIC_DIR = path.join(APP_DIR, 'public');
@@ -20,6 +22,7 @@ const PUBLIC_DIR = path.join(APP_DIR, 'public');
 // Tests point WANDERPOST_HOME to a temporary folder, so they never touch real settings.
 const HOME_DIR = process.env.WANDERPOST_HOME ? path.resolve(process.env.WANDERPOST_HOME) : APP_DIR;
 const SETTINGS_FILE = path.join(HOME_DIR, 'settings.json');
+try { fs.mkdirSync(HOME_DIR, { recursive: true }); } catch { /* reported when saving */ }
 const PREVIEW_DIR = path.join(os.tmpdir(), 'media-picker-previews');
 const EXPORT_DIR_NAME = 'WhatsApp';
 const FAVORITES_FILE = '_favorites.json';
@@ -48,13 +51,55 @@ let currentFolder = null;
 
 // ---------- settings ----------
 
+// settings.json is kept in memory and read again only when the file changed on disk
+// (someone edited it by hand). If it can't be read, the app keeps working without
+// saving, so an unreadable file is never replaced by an empty one: it stays as it is,
+// with a copy next to it, and the page says so.
+let settingsCache = null, settingsMtime = 0, settingsProblem = null;
+
 function loadSettings() {
-  try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch { return {}; }
+  let st = null;
+  try { st = fs.statSync(SETTINGS_FILE); } catch { /* no file yet */ }
+  if (!st) { settingsProblem = null; settingsCache = settingsCache && !settingsMtime ? settingsCache : {}; settingsMtime = 0; return structuredClone(settingsCache); }
+  if (!settingsCache || st.mtimeMs !== settingsMtime) {
+    try {
+      const data = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('not a JSON object');
+      settingsCache = data;
+      settingsProblem = null;
+    } catch (err) {
+      if (!settingsProblem) {
+        const copy = `${SETTINGS_FILE}.unreadable-${Date.now()}`;
+        try { fs.copyFileSync(SETTINGS_FILE, copy); } catch { /* the copy is a courtesy */ }
+        settingsProblem = `settings.json can't be read (${err.message}). Nothing is saved until it is fixed; a copy is in ${path.basename(copy)}.`;
+        console.error(`[wanderpost] ${settingsProblem}`);
+      }
+      settingsCache = settingsCache || {};
+    }
+    settingsMtime = st.mtimeMs;
+  }
+  return structuredClone(settingsCache);
 }
 
 function saveSettings(patch) {
-  const s = { ...loadSettings(), ...patch };
-  try { fs.writeFileSync(SETTINGS_FILE, JSON.stringify(s, null, 2)); } catch { /* not critical */ }
+  const current = loadSettings();
+  if (settingsProblem) { logOnce('settings not saved', new Error(settingsProblem)); return; }
+  const next = { ...current, ...patch };
+  try {
+    fs.mkdirSync(HOME_DIR, { recursive: true });
+    const tmp = `${SETTINGS_FILE}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+    for (let i = 0; ; i++) {
+      try { fs.renameSync(tmp, SETTINGS_FILE); break; } catch (err) {
+        if (i >= 8 || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) { try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ } throw err; }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30 * (i + 1));
+      }
+    }
+    settingsCache = next;
+    settingsMtime = fs.statSync(SETTINGS_FILE).mtimeMs;
+  } catch (err) {
+    logOnce('settings not saved', err);
+  }
 }
 
 // Per-folder view state (collapsed days, last selected file), kept in the app's
@@ -104,6 +149,16 @@ function tool(name) {
     } catch { /* no winget packages */ }
   }
   return null;
+}
+
+// For fallbacks that keep the app going: say once per kind of problem what went wrong,
+// so it can be found in the console (TD-06), without flooding it.
+const logged = new Set();
+function logOnce(context, err) {
+  const msg = `${context}: ${err && err.message ? err.message : err}`;
+  if (logged.has(msg)) return;
+  logged.add(msg);
+  console.warn(`[wanderpost] ${msg}`);
 }
 
 function run(cmd, args, opts = {}) {
@@ -291,10 +346,43 @@ async function getMeta(file, type, st) {
 
 // ---------- marks (favorites and scenes) ----------
 
+// Writes a whole file through a temporary one and a rename, so a crash never leaves half
+// a file. Each write has its own temporary name. On Windows a rename can fail for a
+// moment while a virus scanner or Google Drive holds the file: it is tried again.
+async function renameRetry(from, to) {
+  for (let i = 0; ; i++) {
+    try { return await fsp.rename(from, to); } catch (err) {
+      if (i >= 8 || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) {
+        await fsp.rm(from, { force: true }).catch(() => {});
+        throw err;
+      }
+      await new Promise(r => setTimeout(r, 50 * 2 ** Math.min(i, 5)));
+    }
+  }
+}
+
+async function writeFileAtomic(file, content, encoding) {
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  await fsp.writeFile(tmp, content, encoding);
+  await renameRetry(tmp, file);
+}
+
 async function writeJsonAtomic(file, data) {
-  const tmp = file + '.tmp';
-  await fsp.writeFile(tmp, JSON.stringify(data, null, 2));
-  await fsp.rename(tmp, file);
+  await writeFileAtomic(file, JSON.stringify(data, null, 2));
+}
+
+// One read-modify-write at a time per file: requests come in parallel (keys pressed
+// quickly, publishing while the user ticks a post), and the later write would otherwise
+// overwrite the earlier one.
+const fileLocks = new Map();
+function withLock(file, fn) {
+  const key = path.resolve(file).toLowerCase();
+  const prev = fileLocks.get(key) || Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  const tail = run.catch(() => {});
+  fileLocks.set(key, tail);
+  tail.then(() => { if (fileLocks.get(key) === tail) fileLocks.delete(key); });
+  return run;
 }
 
 async function readFavorites(folder) {
@@ -315,7 +403,8 @@ async function readLoved(folder) {
   }
 }
 
-async function setLoved(folder, name, value) {
+const setLoved = (...a) => withLock(path.join(a[0], LOVED_FILE), () => setLovedNow(...a));
+async function setLovedNow(folder, name, value) {
   const loved = await readLoved(folder);
   if (value) loved.add(name); else loved.delete(name);
   const file = path.join(folder, LOVED_FILE);
@@ -323,7 +412,8 @@ async function setLoved(folder, name, value) {
   else await writeJsonAtomic(file, { loved: [...loved].sort() });
 }
 
-async function setFavorite(folder, name, value) {
+const setFavorite = (...a) => withLock(path.join(a[0], FAVORITES_FILE), () => setFavoriteNow(...a));
+async function setFavoriteNow(folder, name, value) {
   const favs = await readFavorites(folder);
   if (value) favs.add(name); else favs.delete(name);
   const file = path.join(folder, FAVORITES_FILE);
@@ -344,7 +434,8 @@ async function readRotations(folder) {
   }
 }
 
-async function setRotation(folder, name, deg) {
+const setRotation = (...a) => withLock(path.join(a[0], ROTATIONS_FILE), () => setRotationNow(...a));
+async function setRotationNow(folder, name, deg) {
   const rot = await readRotations(folder);
   const d = ((Math.round(Number(deg) / 90) * 90) % 360 + 360) % 360;
   if (d) rot[name] = d; else delete rot[name];
@@ -378,7 +469,8 @@ async function readCrops(folder) {
   }
 }
 
-async function setCrop(folder, name, crop) {
+const setCrop = (...a) => withLock(path.join(a[0], CROPS_FILE), () => setCropNow(...a));
+async function setCropNow(folder, name, crop) {
   const all = await readCrops(folder);
   const c = cleanCrop(crop);
   if (c) all[name] = c; else delete all[name];
@@ -403,7 +495,8 @@ async function readGrades(folder) {
   }
 }
 
-async function setGrade(folder, name, grade) {
+const setGrade = (...a) => withLock(path.join(a[0], GRADES_FILE), () => setGradeNow(...a));
+async function setGradeNow(folder, name, grade) {
   const all = await readGrades(folder);
   const g = Grade.cleanGrade(grade);
   if (g) all[name] = g; else delete all[name];
@@ -436,7 +529,8 @@ async function readThumbTimes(folder) {
   }
 }
 
-async function setThumbTime(folder, name, t) {
+const setThumbTime = (...a) => withLock(path.join(a[0], THUMBS_FILE), () => setThumbTimeNow(...a));
+async function setThumbTimeNow(folder, name, t) {
   const all = await readThumbTimes(folder);
   const v = Number.isFinite(t) && t >= 0 ? Math.round(t * 10) / 10 : null;
   if (v == null) delete all[name]; else all[name] = v;
@@ -461,7 +555,8 @@ async function readScenes(videoFile) {
 const SPEEDS = [1, 0.75, 0.5, 0.25];
 const cleanSpeed = v => (SPEEDS.includes(Number(v)) ? Number(v) : 1);
 
-async function writeScenes(videoFile, scenes) {
+const writeScenes = (videoFile, scenes) => withLock(videoFile + CUTS_SUFFIX, () => writeScenesNow(videoFile, scenes));
+async function writeScenesNow(videoFile, scenes) {
   const clean = scenes
     .map(s => {
       const sc = { start: Math.round(+s.start * 1000) / 1000, end: Math.round(+s.end * 1000) / 1000 };
@@ -728,9 +823,11 @@ async function identifyAnimals(name, t, place, again) {
     const animals = parseAnimals(await askVisionModel(cfg, img, identifyPrompt(place)));
     const result = { animals, t: mediaType(name) === 'video' ? Math.round(t * 10) / 10 : undefined,
       provider: cfg.provider, model: cfg.model, at: stampFromDate(new Date()) };
-    const all = await readSpecies(folder);
-    all[key] = result;
-    await writeJsonAtomic(path.join(folder, SPECIES_FILE), all);
+    await withLock(path.join(folder, SPECIES_FILE), async () => {
+      const all = await readSpecies(folder);
+      all[key] = result;
+      await writeJsonAtomic(path.join(folder, SPECIES_FILE), all);
+    });
     return result;
   })();
   identifyJobs.set(jobKey, job);
@@ -1084,9 +1181,29 @@ async function readPosts(folder) {
   }
 }
 
-async function writePosts(folder, data) {
+const writePosts = (folder, data) => withLock(path.join(folder, POSTS_FILE), () => writePostsNow(folder, data));
+// _posts.json holds all captions, text posts, intros and collages, so the last three
+// versions are kept as _posts.json.bak1..3 (at most one new backup per 10 minutes).
+const POSTS_BACKUPS = 3, POSTS_BACKUP_EVERY_MS = 10 * 60 * 1000;
+
+async function backupPosts(file) {
+  if (!fs.existsSync(file)) return;
+  try {
+    const newest = await fsp.stat(`${file}.bak1`).catch(() => null);
+    if (newest && Date.now() - newest.mtimeMs < POSTS_BACKUP_EVERY_MS) return;
+    for (let i = POSTS_BACKUPS - 1; i >= 1; i--) {
+      if (fs.existsSync(`${file}.bak${i}`)) await renameRetry(`${file}.bak${i}`, `${file}.bak${i + 1}`);
+    }
+    await fsp.copyFile(file, `${file}.bak1`);
+  } catch (err) {
+    logOnce('posts backup', err);
+  }
+}
+
+async function writePostsNow(folder, data) {
   const file = path.join(folder, POSTS_FILE);
-  if (!data) await fsp.rm(file, { force: true });
+  await backupPosts(file);
+  if (data === null) await fsp.rm(file, { force: true });
   else await writeJsonAtomic(file, data);
 }
 
@@ -1098,7 +1215,9 @@ let publishJob = null;
 
 // Saves from the browser carry the folder they belong to. One that arrives after
 // switching to another folder is dropped instead of landing in the wrong folder.
-const isCurrentFolder = f => !f || (!!currentFolder && path.resolve(String(f)).toLowerCase() === currentFolder.toLowerCase());
+// Saves from the page name the folder they belong to; a save without one, or for another
+// folder (it arrived after switching journeys), is ignored.
+const isCurrentFolder = f => !!f && !!currentFolder && path.resolve(String(f)).toLowerCase() === currentFolder.toLowerCase();
 
 // ---------- releases ----------
 // A release is one "Create release" from the Posts view, kept within WhatsApp's
@@ -1139,6 +1258,17 @@ function releaseDir(release, part) {
 const outDir = body => releaseDir(body.release, body.part);
 
 // Output names come from the browser: "01_beach.mp4". Only plain names are allowed.
+// The name of a file inside a release part: "NN_something.ext", nothing else. Used for
+// every file name that comes from the page or from a manifest, so a manifest can never
+// point outside its part folder.
+function partFileName(name) {
+  const n = String(name || '');
+  if (!/^\d{2,3}_[^<>:"/\\|?*]{1,120}$/.test(n) || n.includes('..') || n !== path.basename(n)) {
+    throw Object.assign(new Error(`Invalid file name in the release: ${n.slice(0, 80)}`), { code: 400 });
+  }
+  return n;
+}
+
 function statusFile(body, name, ext) {
   const n = String(name || '');
   if (!/^\d{2,3}_[^<>:"/\\|?*]{1,120}$/.test(n) || path.extname(n).toLowerCase() !== ext || n.includes('..')) {
@@ -1211,18 +1341,34 @@ async function listReleases() {
 }
 
 // Marks files of one part as sent (with the time) or not sent.
-async function markSent(release, part, keys, sent) {
+// Changes the manifest of one part under its lock, then the release's overview.
+async function updateManifest(release, part, change) {
   const file = path.join(releaseDir(release, part), RELEASE_FILE);
-  const m = JSON.parse(await fsp.readFile(file, 'utf8'));
+  const out = await withLock(file, async () => {
+    const m = JSON.parse(await fsp.readFile(file, 'utf8'));
+    const res = await change(m);
+    await writeJsonAtomic(file, m);
+    return res;
+  });
+  await writeReleaseOverview(release);
+  return out;
+}
+
+async function markSent(release, part, keys, sent) {
   const wanted = new Set(keys);
   const when = stampFromDate(new Date());
-  for (const it of m.items) if (wanted.has(it.key)) it.sentAt = sent ? it.sentAt || when : null;
-  await writeJsonAtomic(file, m);
-  await writeReleaseOverview(release);
+  await updateManifest(release, part, m => {
+    for (const it of m.items) {
+      if (!wanted.has(it.key)) continue;
+      it.sentAt = sent ? it.sentAt || when : null;
+      if (!sent) delete it.textsSent;
+    }
+  });
 }
 
 // The overview in the release folder: which parts belong to it and what's in them.
-async function writeReleaseOverview(release) {
+const writeReleaseOverview = release => withLock(path.join(releaseDir(release), RELEASE_FILE), () => writeReleaseOverviewNow(release));
+async function writeReleaseOverviewNow(release) {
   const r = await readRelease(release);
   const overview = {
     kind: 'media-picker-release-overview', version: 1, release, created: r.created, parts: r.partsTotal,
@@ -1543,16 +1689,17 @@ let pickJob = null;
 // Windows won't let a background process put a window in front of the browser,
 // so the dialog gets an invisible always-on-top owner; owned windows stay above
 // their owner. Only one dialog at a time: repeated clicks wait for the same one.
-function pickFolder(start, description = 'Choose a folder with photos and videos', newFolder = false) {
-  if (pickJob) return pickJob;
-  const from = start || currentFolder;
-  const script = [
+// The folder dialog runs in PowerShell. The start folder and the description are handed
+// over in environment variables, never written into the script: PowerShell treats
+// typographic quotes (’) as quotes too, so escaping can't make a path safe.
+function pickFolderScript() {
+  return [
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
     'Add-Type -AssemblyName System.Windows.Forms, System.Drawing',
     '$d = New-Object System.Windows.Forms.FolderBrowserDialog',
-    `$d.Description = '${description.replace(/'/g, "''")}'`,
-    `$d.ShowNewFolderButton = $${newFolder ? 'true' : 'false'}`,
-    from ? `$d.SelectedPath = '${String(from).replace(/'/g, "''")}'` : '',
+    '$d.Description = $env:WP_PICK_DESCRIPTION',
+    '$d.ShowNewFolderButton = $env:WP_PICK_NEW -eq "1"',
+    'if ($env:WP_PICK_START) { $d.SelectedPath = $env:WP_PICK_START }',
     '$owner = New-Object System.Windows.Forms.Form',
     '$owner.TopMost = $true',
     '$owner.ShowInTaskbar = $false',
@@ -1565,8 +1712,14 @@ function pickFolder(start, description = 'Choose a folder with photos and videos
     "$picked = if ($d.ShowDialog($owner) -eq 'OK') { $d.SelectedPath }",
     '$owner.Close()',
     '$picked',
-  ].filter(Boolean).join('; ');
-  pickJob = run('powershell.exe', ['-NoProfile', '-STA', '-Command', script])
+  ].join('; ');
+}
+
+function pickFolder(start, description = 'Choose a folder with photos and videos', newFolder = false) {
+  if (pickJob) return pickJob;
+  const from = start || currentFolder;
+  const env = { ...process.env, WP_PICK_DESCRIPTION: String(description), WP_PICK_NEW: newFolder ? '1' : '0', WP_PICK_START: from ? String(from) : '' };
+  pickJob = run('powershell.exe', ['-NoProfile', '-STA', '-Command', pickFolderScript()], { env })
     .then(out => out.trim() || null)
     .finally(() => { pickJob = null; });
   return pickJob;
@@ -1579,13 +1732,29 @@ function sendJson(res, code, data) {
   res.end(JSON.stringify(data));
 }
 
+// The body as one JSON object. The chunks are joined as bytes and decoded once: decoding
+// chunk by chunk breaks umlauts and emoji that fall on a chunk border.
+const MAX_BODY = 60e6;   // large enough for a finished 1080×1920 post image as base64
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let data = '';
-    // Large enough for a finished 1080×1920 post image sent as base64.
-    req.on('data', c => { data += c; if (data.length > 60e6) req.destroy(); });
-    req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
-    req.on('error', reject);
+    const chunks = [];
+    let size = 0, failed = false;
+    const fail = err => { if (!failed) { failed = true; reject(err); } };
+    req.on('data', c => {
+      if (failed) return;
+      size += c.length;
+      if (size > MAX_BODY) { fail(Object.assign(new Error('The request is too large'), { code: 413 })); req.resume(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (failed) return;
+      const text = Buffer.concat(chunks).toString('utf8');
+      let data;
+      try { data = text ? JSON.parse(text) : {}; } catch { return fail(Object.assign(new Error('The request is not valid JSON'), { code: 400 })); }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return fail(Object.assign(new Error('The request must be a JSON object'), { code: 400 }));
+      resolve(data);
+    });
+    req.on('error', fail);
   });
 }
 
@@ -1661,6 +1830,7 @@ const sameFolder = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).t
 function loadJourneys() {
   const s = loadSettings();
   if (Array.isArray(s.journeys)) return s.journeys;
+  if (settingsProblem) return [];   // never "migrate" over a file that couldn't be read
   // Before journeys: the last opened folder becomes the first journey, named after it.
   const list = [];
   if (s.lastFolder) {
@@ -1759,6 +1929,7 @@ const routes = {
     exportDirName: EXPORT_DIR_NAME,
     // The own map page for day intro links with several pins (see docs/map/README.md).
     mapPageUrl: loadSettings().mapPageUrl || null,
+    settingsProblem,
   }),
   // Asked every few seconds by the page: goes up when files in the folder change.
   // app: the page's own files changed (the page reloads); boot: the server was restarted.
@@ -1923,8 +2094,14 @@ const routes = {
   'GET /api/posts': async () => ({ data: currentFolder ? await readPosts(currentFolder) : null }),
   'POST /api/posts': async body => {
     if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
+    if (!body.folder) throw Object.assign(new Error('Which folder? (folder is missing)'), { code: 400 });
     if (!isCurrentFolder(body.folder)) return { ok: false, ignored: true };
-    const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data : null;
+    // An object is saved; null (the page has no posts any more) removes the file;
+    // anything else is a mistake and changes nothing.
+    const data = body.data;
+    if (data !== null && !(data && typeof data === 'object' && !Array.isArray(data))) {
+      throw Object.assign(new Error('Posts must be an object'), { code: 400 });
+    }
     await writePosts(currentFolder, data);
     return { ok: true };
   },
@@ -2018,9 +2195,10 @@ const routes = {
     const m = body.manifest || {};
     const items = [];
     for (const it of Array.isArray(m.items) ? m.items : []) {
-      const file = path.join(dir, path.basename(String(it.file || '')));
+      const name = partFileName(it.file);
+      const file = path.join(dir, name);
       const info = fs.existsSync(file) ? await probeFile(file) : {};
-      items.push({ ...it, size: info.size || null, width: info.width || null, height: info.height || null,
+      items.push({ ...it, file: name, size: info.size || null, width: info.width || null, height: info.height || null,
         duration: it.type === 'video' ? info.duration || null : undefined, sentAt: it.sentAt || null });
     }
     const [, partNo, parts] = PART_RE.exec(body.part);
@@ -2029,7 +2207,8 @@ const routes = {
       partNo: Number(partNo), parts: Number(parts), created: m.created || stampFromDate(new Date()),
       sourceFolder: currentFolder, limits: releaseLimits(), items,
     };
-    await writeJsonAtomic(path.join(dir, RELEASE_FILE), manifest);
+    const mfile = path.join(dir, RELEASE_FILE);
+    await withLock(mfile, () => writeJsonAtomic(mfile, manifest));
     await writeReleaseOverview(body.release);
     return { manifest };
   },
@@ -2040,26 +2219,29 @@ const routes = {
     if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
     const dir = releaseDir(body.release, body.part);
     const mfile = path.join(dir, RELEASE_FILE);
-    const m = JSON.parse(await fsp.readFile(mfile, 'utf8'));
-    const i = m.items.findIndex(it => it.key === body.key);
-    if (i < 0) throw Object.assign(new Error('Not in this part'), { code: 404 });
-    const old = m.items[i];
-    if (old.sentAt) throw Object.assign(new Error('Already sent; it can\'t be changed any more'), { code: 409 });
-    const it = { ...(body.item || {}), key: old.key, n: old.n, sentAt: null };
-    it.file = path.basename(String(it.file || old.file));
-    const file = path.join(dir, it.file);
-    if (!fs.existsSync(file)) throw Object.assign(new Error(`${it.file} is missing`), { code: 400 });
-    const info = await probeFile(file);
-    Object.assign(it, { size: info.size || null, width: info.width || null, height: info.height || null,
-      duration: it.type === 'video' ? info.duration || null : undefined });
-    m.items[i] = it;
-    await writeJsonAtomic(mfile, m);
-    if (it.file !== old.file) await fsp.rm(path.join(dir, path.basename(old.file)), { force: true });
-    const lines = m.items.filter(x => x.caption).map(x => `${x.file.split('_')[0]}  (${x.file})\n${x.caption}\n`);
-    const ctext = lines.join('\n');
-    const cfile = path.join(dir, 'captions.txt');
-    if (ctext.trim()) await fsp.writeFile(cfile, '﻿' + ctext.replace(/\r?\n/g, '\r\n'), 'utf8');
-    else await fsp.rm(cfile, { force: true });
+    const it = await withLock(mfile, async () => {
+      const m = JSON.parse(await fsp.readFile(mfile, 'utf8'));
+      const i = m.items.findIndex(x => x.key === body.key);
+      if (i < 0) throw Object.assign(new Error('Not in this part'), { code: 404 });
+      const old = m.items[i];
+      if (old.sentAt) throw Object.assign(new Error('Already sent; it can\'t be changed any more'), { code: 409 });
+      const it = { ...(body.item || {}), key: old.key, n: old.n, sentAt: null };
+      it.file = partFileName(it.file || old.file);
+      const file = path.join(dir, it.file);
+      if (!fs.existsSync(file)) throw Object.assign(new Error(`${it.file} is missing`), { code: 400 });
+      const info = await probeFile(file);
+      Object.assign(it, { size: info.size || null, width: info.width || null, height: info.height || null,
+        duration: it.type === 'video' ? info.duration || null : undefined });
+      m.items[i] = it;
+      await writeJsonAtomic(mfile, m);
+      if (it.file !== old.file) await fsp.rm(path.join(dir, path.basename(old.file)), { force: true });
+      const lines = m.items.filter(x => x.caption).map(x => `${x.file.split('_')[0]}  (${x.file})\n${x.caption}\n`);
+      const ctext = lines.join('\n');
+      const cfile = path.join(dir, 'captions.txt');
+      if (ctext.trim()) await writeFileAtomic(cfile, '\ufeff' + ctext.replace(/\r?\n/g, '\r\n'), 'utf8');
+      else await fsp.rm(cfile, { force: true });
+      return it;
+    });
     await writeReleaseOverview(body.release);
     return { item: it };
   },
@@ -2095,27 +2277,36 @@ const routes = {
   'POST /api/publish/start': async body => {
     if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
     if (publishJob && publishJob.running) throw Object.assign(new Error('A part is being published already'), { code: 409 });
-    const dir = releaseDir(body.release, body.part);
-    const m = JSON.parse(await fsp.readFile(path.join(dir, RELEASE_FILE), 'utf8'));
-    const items = m.items.filter(i => !i.sentAt).map(i => ({
-      file: i.file, caption: i.caption || '', key: i.key, n: i.n,
-      // Text posts go out as WhatsApp text status (publisher.js), not as their picture.
-      type: i.type, intro: !!i.intro, picture: !!(i.collage || i.mapsum), text: i.text, bg: i.bg,
-    }));
-    if (!items.length) throw Object.assign(new Error('Everything in this part is sent already'), { code: 400 });
-    if ((await publisher.loginState()) !== 'ready') throw Object.assign(new Error('Sign in to WhatsApp Web first'), { code: 409 });
-    // dryRun (testing): every step except Send, nothing is ticked; optional limit of posts.
-    const dryRun = !!body.dryRun;
-    if (dryRun && body.limit) items.splice(Number(body.limit));
+    // Claimed before the first await, so two quick starts can't both run.
     const job = publishJob = {
-      running: true, release: body.release, part: body.part, total: items.length, done: 0, dryRun,
-      current: items[0].file, currentKey: items[0].key, error: null, stopRequested: false, started: stampFromDate(new Date()),
+      running: true, release: body.release, part: body.part, total: 0, done: 0, dryRun: !!body.dryRun,
+      current: null, currentKey: null, error: null, stopRequested: false, started: stampFromDate(new Date()),
       // For the user: note = { retry: n } (trying a post again) or { slow: true } (still
       // sending); after it stopped: failedKey, and why = 'uncertain' (Send was clicked,
-      // unknown whether the post went out), 'closed' (the WhatsApp window is gone),
-      // 'refused' (WhatsApp doesn't take the file) or 'error'.
+      // unknown whether the post went out or whether it was recorded), 'closed' (the
+      // WhatsApp window is gone), 'refused' (WhatsApp doesn't take the file) or 'error'.
       note: null, failedKey: null, why: null,
     };
+    let items, dir;
+    try {
+      dir = releaseDir(body.release, body.part);
+      const m = JSON.parse(await fsp.readFile(path.join(dir, RELEASE_FILE), 'utf8'));
+      items = m.items.filter(i => !i.sentAt).map(i => ({
+        file: partFileName(i.file), caption: i.caption || '', key: i.key, n: i.n, textsSent: i.textsSent || 0,
+        // Text posts go out as WhatsApp text status (publisher.js), not as their picture.
+        type: i.type, intro: !!i.intro, picture: !!(i.collage || i.mapsum), text: i.text, bg: i.bg,
+      }));
+      if (!items.length) throw Object.assign(new Error('Everything in this part is sent already'), { code: 400 });
+      if ((await publisher.loginState()) !== 'ready') throw Object.assign(new Error('Sign in to WhatsApp Web first'), { code: 409 });
+      // dryRun (testing): every step except Send, nothing is ticked; optional limit of posts.
+      const limit = Number(body.limit);
+      if (job.dryRun && Number.isInteger(limit) && limit > 0) items.splice(limit);
+    } catch (err) {
+      publishJob = null;
+      throw err;
+    }
+    Object.assign(job, { total: items.length, current: items[0].file, currentKey: items[0].key });
+    const dryRun = job.dryRun;
     (async () => {
       try {
         const res = await publisher.publish(items, dir, async item => {
@@ -2123,7 +2314,11 @@ const routes = {
           job.done++;
           job.current = items[job.done] ? items[job.done].file : null;
           job.currentKey = items[job.done] ? items[job.done].key : null;
-        }, () => job.stopRequested, dryRun, n => { job.note = n; });
+        }, () => job.stopRequested, dryRun, n => { job.note = n; },
+        (item, n) => updateManifest(job.release, job.part, m => {
+          const it = m.items.find(x => x.key === item.key);
+          if (it) it.textsSent = n;
+        }));
         job.stopped = res.stopped;
       } catch (err) {
         job.error = err.message || String(err);
@@ -2253,9 +2448,44 @@ const routes = {
   },
 };
 
+// ---------- who may talk to this server ----------
+// The server listens on 127.0.0.1, but any web page open in the same browser could send
+// it requests (cross-site requests, or DNS rebinding with another host name). So:
+// - the Host header must be this server (stops DNS rebinding);
+// - requests that the browser marks as coming from another site are refused;
+// - API calls must come from the app's own page: they carry the header X-Wanderpost
+//   (a page from another site can't set it without a CORS preflight, which this server
+//   never allows), or, for navigator.sendBeacon, an Origin header of the app itself;
+// - POST bodies must be JSON (Content-Type application/json).
+function ownOrigins() {
+  const port = server.address() && server.address().port;
+  return new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
+}
+
+function guard(req, url) {
+  const own = ownOrigins();
+  const refuse = (msg, code = 403) => { throw Object.assign(new Error(msg), { code }); };
+  if (!own.has(String(req.headers.host || '').toLowerCase())) refuse('Unknown host');
+  const site = req.headers['sec-fetch-site'];
+  if (site === 'cross-site' || site === 'same-site') refuse('Requests from other sites are not allowed');
+  const origin = req.headers.origin;
+  let ownOrigin = false;
+  if (origin) {
+    try { ownOrigin = own.has(new URL(origin).host.toLowerCase()); } catch { /* "null" and the like */ }
+    if (!ownOrigin) refuse('Requests from other sites are not allowed');
+  }
+  if (url.pathname.startsWith('/api/')) {
+    if (req.headers['x-wanderpost'] !== '1' && !ownOrigin) refuse('Only the Wanderpost page may use the API');
+    if (req.method === 'POST' && !/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) {
+      refuse('Requests must be JSON', 415);
+    }
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
+    guard(req, url);
     const handler = routes[`${req.method} ${url.pathname}`];
     if (handler) {
       const body = req.method === 'POST' ? await readBody(req) : {};
@@ -2386,7 +2616,7 @@ function listen(port) {
 // below and start the server themselves (test/helpers/server.js).
 module.exports = {
   stamp, stampFromDate, dateFromName, parseIso6709, validGeo, cleanCrop, cleanSpeed, mediaType,
-  parseAnimals, distM, osmKind, journeyName, sameFolder, videoBitrateK, videoPieces, statusVideoFilter,
+  parseAnimals, distM, osmKind, journeyName, pickFolderScript, sameFolder, videoBitrateK, videoPieces, statusVideoFilter,
   statusVideoArgs, shortSideFor, dataUrlBuffer, RELEASE_RE, PART_RE, DEFAULT_LIMITS, MIN_PIECE_SECONDS,
 };
 
