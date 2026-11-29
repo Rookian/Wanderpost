@@ -4,7 +4,7 @@
 |---|---|
 | **Product** | Wanderpost (repository: `Wanderpost`, folder: `MediaPicker`) |
 | **Document type** | PRD, as built: describes the product as it is today, not a roadmap |
-| **Status** | Current as of 27 November 2026 |
+| **Status** | Current as of 29 November 2026 |
 | **Owner** | Alex (product owner and only user so far) |
 | **Audience** | The product team: product, design and engineering |
 | **Related** | [README](../README.md) (overview), [User guide](GUIDE.md), [Publishing](PUBLISHING.md) |
@@ -186,7 +186,7 @@ are implemented.
 | CMP-05 | Day intro per day: date (German), a map of all spots of that day (Google Maps Static API), place names on request, a Google Maps link in the caption. Days without locations: a place can be typed in, or the location left out. |
 | CMP-06 | Map summary for a week (Monday to Sunday), any from–to range, or the whole release (follows the days being published; fixed once released). Text describes the time frame until the user writes one. Many spots are merged so the map stays readable (at most 60 pins). |
 | CMP-07 | Spots on the map of a day intro or map summary can be left out one by one (list with picture, day and time). At least one stays. |
-| CMP-08 | Map links with several pins open an own map page (GitHub Pages) showing all pins; one pin opens Google Maps there. |
+| CMP-08 | Map links with several pins open an own map page (GitHub Pages) showing all pins, when `mapPageUrl` is set; one pin, or no map page configured, opens Google Maps. |
 | CMP-09 | Collages: two to four photos as one post, 10 designs (polaroids with tape, postcard with stamp, film strip, diagonal cut, slanted bands, tilted tiles, pin wall, honeycomb …), paper colour, drag and zoom a photo in its frame. Its photos are no posts of their own; "Split up" restores them with their captions. |
 | CMP-10 | Location per post from EXIF or video metadata; drone videos without GPS borrow the location of the nearest photo in time. Place names and nearby sights from OpenStreetMap, or from Google with the user's key. |
 | CMP-11 | Animal identification (A) with the user's AI key (Claude, Gemini or OpenAI): German and English names, on demand, optionally for a marked frame. |
@@ -271,10 +271,10 @@ are implemented.
 
 | ID | Requirement |
 |---|---|
-| NFR-01 Privacy | Media never leave the PC except the files posted to WhatsApp. Only coordinates go to map and place services, only on use. Keys and the WhatsApp session stay in the app folder and are excluded from git. |
+| NFR-01 Privacy | Media never leave the PC except the files posted to WhatsApp and, on request, one downscaled picture to the user's AI provider. Map and place services get coordinates or a typed place name; LanguageTool gets captions and text posts. Keys and the WhatsApp session stay in the app folder and are excluded from git. |
 | NFR-02 Data ownership | Journey data lives in the journey folder next to the media (see section 11), so a journey can be moved or backed up with its folder. |
 | NFR-03 Safety | Originals are never modified. Destructive or irreversible actions ask first. |
-| NFR-04 Reliability | Publishing state is written after every confirmed post; interruptions (crash, closed window, lost connection) lose nothing and never cause a duplicate post. |
+| NFR-04 Reliability | Publishing state is written after every confirmed post; interruptions (crash, closed window, lost connection) lose nothing, and a post whose outcome is unknown is not sent again without asking. Open gaps: [TD-17](TECH-DEBT.md#td-17-parallel-writes-lose-data), [TD-18](TECH-DEBT.md#td-18-ways-a-post-can-still-go-out-twice). |
 | NFR-05 Performance | Thumbnails and previews are made once and cached; long video renders run as server jobs that survive dropped connections. |
 | NFR-06 Language | The UI is English. Content for the audience (dates on intros, automatic texts, spelling) is German. |
 

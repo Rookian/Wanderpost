@@ -19,7 +19,12 @@ then starts it again without opening a new browser tab.
 
 ## Consequences
 
-- Changes are live without user action; a syntax error keeps the old version running.
+- Changes are live without user action; a syntax error keeps the old version running. Other
+  errors (a missing function, a half-finished `git pull`) are not caught by `node --check`:
+  the server restarts into the broken code.
+- A crash (any exit code other than 75) is not restarted; the supervisor exits too.
+- Every restart closes the WhatsApp window (it is signed in again from the profile).
 - Two processes; `--no-restart` runs a single process (used by the tests).
-- In-memory state (running jobs, caches) is lost on restart; the restart waits for jobs, and
-  everything durable is on disk.
+- In-memory state (job state, caches) is lost on restart. The restart waits for video jobs,
+  publishing, identification and previews, but not for the originals export or thumbnails
+  ([TD-10](../TECH-DEBT.md#td-10-the-self-restart-ignores-some-jobs-job-state-lives-in-memory)).

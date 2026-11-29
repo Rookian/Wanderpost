@@ -31,7 +31,7 @@ The reality of doing that from a phone was less fun:
 - **Long videos.** A drone flight is minutes long, but Status shows at most **90 seconds**
   per video, and the interesting bit is usually 10 seconds somewhere in the middle.
 - **Hidden limits.** WhatsApp Web quietly refuses Status videos over **about 10 MB**, takes
-  **30 files** at a time, and doesn't allow line breaks in captions.
+  and doesn't allow line breaks in captions.
 - **One by one.** Every post needs its file, its caption and the right order, and none of it
   can be posted in one go.
 - **No context.** Twenty photos in a row don't tell a story. Which day was that, and where
@@ -75,7 +75,7 @@ Inside a journey you put together **releases**, the batches you post to your Sta
 - Self-contained release folders with the files, a `release.json` and readable captions
 - WhatsApp's limits are checked and applied automatically
 - Videos are made to look good within WhatsApp's 9.9 MB: at most 720p and 30 frames per second, and scenes that need more are split into shorter posts (never shorter than 5 s)
-- Built-in publishing through WhatsApp Web (Chrome, signed in once with the QR code)
+- Built-in publishing through WhatsApp Web (Chrome or Edge, signed in once with the QR code)
 - Changes after a release was made are detected and updated before publishing
 - Single files or whole releases can be marked as sent or not sent by hand
 - **Export sent scenes:** every video scene that went out, cut from its original without re-encoding, into a folder of your choice (for example your Google Drive folder); a later run only adds what is new
@@ -84,7 +84,7 @@ Inside a journey you put together **releases**, the batches you post to your Sta
 **Comfort**
 - Several journeys, each with its own folder; the tool opens in the last one
 - A calm, light design in limestone and lagoon colors
-- Runs completely offline, except for maps, place names and WhatsApp itself
+- Pick and Compose work offline; maps, place names, spelling, AI and WhatsApp need a connection
 
 ## Getting started
 
@@ -95,7 +95,7 @@ Inside a journey you put together **releases**, the batches you post to your Sta
   winget install OpenJS.NodeJS.LTS
   winget install Gyan.FFmpeg
   ```
-- Google Chrome, to publish to WhatsApp Web
+- Google Chrome (or Microsoft Edge), to publish to WhatsApp Web
 - Optional: a Google Maps API key with the *Geocoding API* and *Maps Static API* turned on,
   for place names and day maps. The tool explains how to get one.
 
@@ -110,20 +110,27 @@ choose the folder with your trip's photos and videos, and start your first relea
 
 ## Privacy
 
-- Everything runs on your PC. Your photos never leave it, except the files you publish to
-  WhatsApp yourself.
-- Only coordinates are sent for place names and maps (to OpenStreetMap or Google), and only
-  when you ask for them.
-- Your Google API key, your journeys and the signed-in WhatsApp Web session are stored only
-  in the app folder (`settings.json`, `whatsapp-profile/`). Both are excluded from git.
+- Everything runs on your PC. What leaves it, and when:
+
+  | What | To | When |
+  |---|---|---|
+  | The release files and captions | WhatsApp | When you publish |
+  | Coordinates; a place name you type | OpenStreetMap, or Google with your key | Day maps, map summaries, place names, nearby sights |
+  | Captions and text posts | LanguageTool (spelling) | When Review & publish opens |
+  | One downscaled picture and its place name | Claude, Gemini or OpenAI, with your key | Only when you ask to identify animals or for automatic colours |
+
+- Your API keys (Google, AI), your journeys and the signed-in WhatsApp Web session are stored
+  only in the app folder (`settings.json`, `whatsapp-profile/`), which is excluded from git.
 - Picks, captions and releases are stored in the journey's own folder, next to the photos.
+- The app listens only on your own PC (127.0.0.1). It doesn't yet check which web page sends
+  it requests; see [TD-01](docs/TECH-DEBT.md#td-01-the-local-api-can-be-driven-by-any-web-page).
 
 ## WhatsApp limits used
 
 | Limit | Value |
 |---|---|
 | Status video length | 90 s (longer scenes are split into pieces) |
-| Status video size via WhatsApp Web | 9.9 MB (WhatsApp Web refuses larger ones) |
+| Status video size via WhatsApp Web | 9.9 MB (WhatsApp Web refused 12.8 MB and took 8.6 MB in tests; about 10 MB is the limit) |
 | Video format | MP4, H.264/AAC, at most 720p and 30 fps (WhatsApp has no HD for Status) |
 | Photo size | at most 2560 px on the longer side |
 | Captions | one line (WhatsApp Web sends on Enter) |
@@ -159,7 +166,7 @@ For the product team and developers:
 
 ```
 npm install
-npx playwright install chromium   # once
+npx playwright install chrome     # once, if Google Chrome isn't installed
 npm test                          # unit, API and UI tests
 ```
 

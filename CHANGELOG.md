@@ -7,7 +7,7 @@ listed by date rather than by version number. The project started in October 202
 ## 2026-11-29
 
 ### Added
-- Automated tests: unit and API tests with `node:test`, UI tests with Playwright, all
+- Automated tests: unit and API tests with `node:test`, UI tests with Playwright (in Google Chrome), all
   runnable with `npm test`; WhatsApp and outside services are simulated.
 - GitHub Actions run the tests on every push (Linux: all; Windows: unit and API).
 - Developer documentation: architecture with C4 diagrams, architecture decision records,
@@ -20,7 +20,9 @@ listed by date rather than by version number. The project started in October 202
 - The README demo is an animated WebP with real CC0 photos, sharper and in full colour.
 - The user guide describes the app as it is today.
 - The server takes `WANDERPOST_HOME` and `WANDERPOST_PORT`, finds ffmpeg on Linux too, and no
-  longer stops when the browser can't be opened.
+  longer stops at start when the browser can't be opened.
+- Technical debt register filled from an independent review, including security and
+  data-loss issues still to fix (TD-01, TD-15 to TD-20).
 
 ## 2026-11-27
 

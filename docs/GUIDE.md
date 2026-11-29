@@ -90,7 +90,10 @@ with zoom (mouse wheel or two fingers) and a strip of all files.
 
 | Key | Action |
 |---|---|
-| ↑ / ↓ | Previous / next file |
+| ↑ / ↓, ← / → | Previous / next file (also PgUp / PgDn) |
+| Home / End | First / last file |
+| Enter | Full screen on / off |
+| 0 | Reset the zoom |
 | P | Pick a photo or a whole video for the draft |
 | F | ♥ favorite |
 | Space | Play / pause a video |
@@ -101,11 +104,11 @@ with zoom (mouse wheel or two fingers) and a strip of all files.
 | R / Shift+R | Turn right / left |
 | K | Crop (with shape presets) |
 | G | Colours: underwater correction, brightness, contrast, saturation, warmth, tint |
-| T | Use this video frame as the thumbnail |
+| T / Shift+T | Use this video frame as the thumbnail / back to the default |
 | A | Identify animals (needs an AI key) |
 | B / L | Jump to the release start / the last picked file |
 | C | Collapse the current day and go to the next |
-| Esc | Cancel a started scene |
+| Esc | Cancel a started scene; again: leave full screen |
 
 Scenes show on the video's timeline with their length; drag a scene's ends to adjust it.
 Turning, cropping and colours never change your original files: they are applied when the
@@ -169,9 +172,11 @@ post** stops at any time.
 If something goes wrong, Wanderpost says what happened and how to go on:
 
 - A post that fails before it is sent is tried again by itself (up to three times).
-- If WhatsApp doesn't confirm a sent post within 10 minutes, Wanderpost asks **Did post N
-  arrive?**: **It is there: continue** or **It is not there: send it again**. It never sends a
-  post twice on its own.
+- If something goes wrong after a post was sent (WhatsApp doesn't confirm it within 10 minutes,
+  or the editor doesn't close), Wanderpost asks **Did post N arrive?**: **It is there:
+  continue** or **It is not there: send it again**. It doesn't send such a post again on its
+  own. Known exceptions are listed in [TD-18](TECH-DEBT.md#td-18-ways-a-post-can-still-go-out-twice):
+  for example a long text that became several statuses can repeat its first part.
 - If publishing stopped (window closed, file refused, not signed in), the reason is shown,
   and **Continue publishing (n left)** goes on with the posts that are not sent yet.
 
@@ -216,10 +221,12 @@ folder is checked first, and you are warned if the space may not be enough.
 
 - **Google Maps** (for day maps, map summaries and better place names): create an API key in
   the Google Cloud Console with the **Maps Static API** and **Geocoding API** turned on, and
-  paste it in the window that opens from a post's location section. The key is kept only in
+  paste it in the window that opens from a post's location section (nearby sights also use the
+  **Places API (New)**). The key is kept only in
   `settings.json` next to the app and never shown again.
 - **AI** (to identify animals and to suggest colours): a key for Claude, Gemini or OpenAI,
-  entered in the AI window. Only the one picture you ask about is sent, downscaled.
+  entered in the AI window. Only the one picture you ask about is sent, downscaled, with its
+  place name.
 
 ## Dates and places
 
@@ -248,5 +255,6 @@ Your original photos and videos are never changed.
 - HEIC photos are not shown (browsers can't display them).
 - Video quality is bounded by WhatsApp Web's limit of about 10 MB per Status video; WhatsApp
   compresses again after upload.
-- Publishing depends on WhatsApp Web's page; if WhatsApp changes it, publishing may stop with
-  a clear message until Wanderpost is adapted. Nothing is sent twice.
+- Publishing depends on WhatsApp Web's page, in English; if WhatsApp changes it, publishing
+  may stop with a message until Wanderpost is adapted.
+- Set the PC to the trip's time zone while travelling, so video times match photo times.

@@ -25,8 +25,13 @@ only after WhatsApp shows it as sent; unclear outcomes stop and ask the travelle
 
 ## Consequences
 
-- Publishing depends on WhatsApp Web's page; a change there can stop it until the publisher
-  is adapted. It can't be tested in CI against the real page; tests simulate it.
+- Publishing depends on WhatsApp Web's page, in English (controls are found by their English
+  names, [TD-21](../TECH-DEBT.md#td-21-publishing-assumes-an-english-whatsapp-web)); a change
+  there can stop it until the publisher is adapted. It can't be tested in CI against the real
+  page.
+- "Sent" is a heuristic: the publisher reads WhatsApp's "My status" line. Unclear outcomes
+  stop and ask, but some paths can still repeat a post
+  ([TD-18](../TECH-DEBT.md#td-18-ways-a-post-can-still-go-out-twice)).
 - WhatsApp Web has its own limits (about 10 MB per Status video, single-line captions) that
   shape the release files ([ADR-0007](0007-video-size-limit-and-quality-based-splitting.md)).
 - Automating WhatsApp Web may not be covered by WhatsApp's terms; it is used for the owner's
