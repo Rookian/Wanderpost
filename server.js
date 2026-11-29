@@ -16,7 +16,10 @@ const publisher = require('./publisher');
 
 const APP_DIR = __dirname;
 const PUBLIC_DIR = path.join(APP_DIR, 'public');
-const SETTINGS_FILE = path.join(APP_DIR, 'settings.json');
+// Where the app keeps its own data (settings, place cache, map images): the app folder.
+// Tests point WANDERPOST_HOME to a temporary folder, so they never touch real settings.
+const HOME_DIR = process.env.WANDERPOST_HOME ? path.resolve(process.env.WANDERPOST_HOME) : APP_DIR;
+const SETTINGS_FILE = path.join(HOME_DIR, 'settings.json');
 const PREVIEW_DIR = path.join(os.tmpdir(), 'media-picker-previews');
 const EXPORT_DIR_NAME = 'WhatsApp';
 const FAVORITES_FILE = '_favorites.json';
@@ -28,7 +31,7 @@ const THUMBS_FILE = '_thumbs.json'; // { thumbs: { "clip.mp4": 12.3 } }: the fra
 const ROTATIONS_FILE = '_rotations.json'; // { rotations: { "name.jpg": 90 } }, clockwise degrees
 const CUTS_SUFFIX = '.cuts.json';
 const POSTS_FILE = '_posts.json';
-const FIRST_PORT = 4870;
+const FIRST_PORT = Number(process.env.WANDERPOST_PORT) || 4870;
 
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp']);
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi', '.3gp']);
@@ -75,10 +78,11 @@ function saveFolderView(folder, patch) {
 const toolCache = {};
 
 // Looks on PATH first, then in the places winget puts ffmpeg, so a fresh
-// install works without restarting Windows.
+// install works without restarting Windows. (On Linux, where the tests run in CI,
+// the plain name on PATH.)
 function tool(name) {
   if (toolCache[name]) return toolCache[name];
-  const exe = name + '.exe';
+  const exe = process.platform === 'win32' ? name + '.exe' : name;
   const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
   const local = process.env.LOCALAPPDATA;
   if (local) dirs.push(path.join(local, 'Microsoft', 'WinGet', 'Links'));
@@ -754,7 +758,7 @@ async function knownSpecies(name, from, to) {
 // nothing but the coordinates, and keeps results in places.json next to the app so
 // each spot is looked up once per provider.
 
-const PLACES_FILE = path.join(APP_DIR, 'places.json');
+const PLACES_FILE = path.join(HOME_DIR, 'places.json');
 const POI_CATEGORIES = new Set(['tourism', 'natural', 'leisure', 'historic', 'amenity', 'aeroway', 'waterway']);
 // Only real sights count as a place's point of interest: Google also tags bus stops,
 // shops and the like as "point_of_interest", which make poor place names.
@@ -1027,7 +1031,7 @@ function lookupNearby(lat, lon) {
 // (the key never leaves the server). Each map is fetched once and kept in maps\ next
 // to the app; only the pin coordinates and the map size are sent to Google.
 
-const MAPS_DIR = path.join(APP_DIR, 'maps');
+const MAPS_DIR = path.join(HOME_DIR, 'maps');
 const mapJobs = new Map();
 
 async function getDayMap(pins, w, h) {
@@ -2373,12 +2377,20 @@ function listen(port) {
     console.log(`Wanderpost is running at ${url}`);
     console.log('Close this window to stop it.');
     if (!process.argv.includes('--no-browser')) {
-      spawn('explorer.exe', [url], { detached: true, stdio: 'ignore' }).unref();
+      spawn('explorer.exe', [url], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
     }
   });
 }
 
-(async () => {
+// Required by the tests (require('./server.js')), nothing starts: they get the helpers
+// below and start the server themselves (test/helpers/server.js).
+module.exports = {
+  stamp, stampFromDate, dateFromName, parseIso6709, validGeo, cleanCrop, cleanSpeed, mediaType,
+  parseAnimals, distM, osmKind, journeyName, sameFolder, videoBitrateK, videoPieces, statusVideoFilter,
+  statusVideoArgs, shortSideFor, dataUrlBuffer, RELEASE_RE, PART_RE, DEFAULT_LIMITS, MIN_PIECE_SECONDS,
+};
+
+if (require.main === module) (async () => {
   if (!process.argv.includes('--child') && !process.argv.includes('--no-restart')) { supervise(); return; }
   watchApp();
   // A folder given on the command line opens directly (and its journey, if it has one);
