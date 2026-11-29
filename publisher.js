@@ -31,8 +31,10 @@ async function open(profileDir) {
   }
   const executablePath = findBrowser();
   if (!executablePath) throw new Error('Google Chrome (or Microsoft Edge) was not found.');
+  // English, whatever the language of Windows or Chrome: the controls are found by their
+  // English names ("Add status", "My status", "Sending", …).
   context = await chromium.launchPersistentContext(profileDir, {
-    executablePath, headless: false, viewport: null, args: ['--start-maximized'],
+    executablePath, headless: false, viewport: null, locale: 'en-US', args: ['--start-maximized', '--lang=en-US'],
   });
   context.on('close', () => { context = null; page = null; });
   page = context.pages()[0] || await context.newPage();
@@ -82,12 +84,18 @@ let note = () => {};   // tells the app what is going on, for the user (see publ
 // After Send: sent when "My status" no longer says "Sending…". A slow connection can
 // take minutes for a video, so it waits up to 10 minutes and says so after the first.
 const SENT_QUIET_MS = 60000, SENT_MAX_MS = 600000;
+// Right after the click "My status" may still show the previous state, so a post counts
+// as sent only after "Sending" was seen and is gone, or, if "Sending" came and went
+// between two looks, after SENT_SETTLE_MS without it.
+const SENT_SETTLE_MS = 15000;
+
 async function waitUntilSent(label) {
   const start = Date.now();
-  let blankSince = null, told = false;
+  let blankSince = null, told = false, sawSending = false;
   for (;;) {
     const s = await myStatusText().catch(() => '');
-    if (s && !/sending/i.test(s)) return;
+    if (/sending/i.test(s)) sawSending = true;
+    else if (s && (sawSending || Date.now() - start >= SENT_SETTLE_MS)) return;
     // "My status" not on screen (another view came up): open the Status tab again.
     if (!s) {
       blankSince = blankSince || Date.now();
@@ -278,50 +286,83 @@ async function reloadWhatsApp() {
 const TRIES = 3;
 const windowGone = err => !page || page.isClosed() || /has been closed|Target closed/i.test(err.message || '');
 
-// items: [{ file, caption, key }] in posting order; onPosted(item) is awaited after each
-// post; shouldStop() is checked between posts. dryRun: nothing is sent (for testing).
-// onNote({ retry, slow } | null): something the user should know about the post that
-// is going out (null: back to normal).
+// What runPublish needs from WhatsApp Web. The real one drives the Chrome window; the
+// tests use a fake one (test/helpers/fake-publisher.js).
+const whatsAppDriver = {
+  loginState,
+  postOne: (file, caption, dryRun) => postOne(file, caption, dryRun),
+  postTextOne: (text, bg, label, dryRun) => postTextOne(text, bg, label, dryRun),
+  discardEditor: () => discardEditor(),
+  reloadWhatsApp: () => reloadWhatsApp(),
+  pause: ms => page.waitForTimeout(ms),
+  windowGone,
+  sendClicked: () => sendClicked,
+  resetSendClicked: () => { sendClicked = false; },
+  setNote: fn => { note = fn; },
+};
+
+// items: [{ file, caption, key, textsSent? }] in posting order. shouldStop() is checked
+// between posts. dryRun: nothing is sent (for testing). onNote({ retry, slow } | null):
+// something the user should know about the post that is going out (null: back to normal).
 //
 // A post that fails before Send was clicked is tried again by itself, up to three
 // times (the third time after loading WhatsApp Web anew). After Send it is never
 // repeated automatically, because it may have gone out: that error is marked
 // `uncertain`, and the user decides. Every error carries its `item`.
-async function publish(items, dir, onPosted, shouldStop, dryRun = false, onNote = () => {}) {
-  if ((await loginState()) !== 'ready') throw new Error('WhatsApp Web is not signed in');
-  note = onNote;
+//
+// onPosted(item) is called after each post went out, onPart(item, n) after part n of a
+// long text that becomes several statuses, so a later run starts after it
+// (item.textsSent). If either fails, the post went out but may not be recorded: that
+// counts as uncertain too, so it is not sent again without asking.
+async function runPublish(driver, items, dir, { onPosted, shouldStop = () => false, dryRun = false, onNote = () => {}, onPart = async () => {} }) {
+  if ((await driver.loginState()) !== 'ready') throw new Error('WhatsApp Web is not signed in');
+  driver.setNote(onNote);
+  const record = async (fn, item) => {
+    try { await fn(); } catch (err) { throw Object.assign(err, { item, uncertain: true }); }
+  };
   for (const item of items) {
     if (shouldStop()) return { stopped: true };
     const texts = isTextStatus(item) ? statusTexts(item) : null;
-    let textsDone = 0;  // parts of a long text that are out already (never sent twice)
+    // parts of a long text that are out already, also from an earlier run (never sent twice)
+    let textsDone = Math.max(0, Math.min(Number(item.textsSent) || 0, texts ? texts.length : 0));
     for (let attempt = 1; ; attempt++) {
-      sendClicked = false;
+      driver.resetSendClicked();
       try {
         if (texts) {
           for (; textsDone < texts.length; textsDone++) {
-            sendClicked = false;
-            await postTextOne(texts[textsDone], item.bg, texts.length > 1 ? `${item.file} (${textsDone + 1}/${texts.length})` : item.file, dryRun);
+            driver.resetSendClicked();
+            await driver.postTextOne(texts[textsDone], item.bg, texts.length > 1 ? `${item.file} (${textsDone + 1}/${texts.length})` : item.file, dryRun);
+            if (texts.length > 1 && textsDone + 1 < texts.length && !dryRun) {
+              const n = textsDone + 1;
+              await record(() => onPart(item, n), item);
+            }
           }
         } else {
-          await postOne(path.join(dir, item.file), item.caption, dryRun);
+          await driver.postOne(path.join(dir, item.file), item.caption, dryRun);
         }
         break;
       } catch (err) {
+        if (err.uncertain) throw err;   // recording a sent part failed
         err.item = item;
-        if (windowGone(err)) throw Object.assign(err, { closed: true });
-        if (sendClicked) throw Object.assign(err, { uncertain: true });
-        await discardEditor().catch(() => {});
+        if (driver.windowGone(err)) throw Object.assign(err, { closed: true });
+        if (driver.sendClicked()) throw Object.assign(err, { uncertain: true });
+        await driver.discardEditor().catch(() => {});
         // A file WhatsApp refuses is refused again; everything else is worth another try.
         if (attempt >= TRIES || /did not accept/i.test(err.message)) throw err;
         onNote({ retry: attempt + 1 });
-        if (attempt === TRIES - 1) await reloadWhatsApp();
-        else await page.waitForTimeout(3000);
+        if (attempt === TRIES - 1) await driver.reloadWhatsApp();
+        else await driver.pause(3000);
       }
     }
     onNote(null);
-    await onPosted(item);
+    await record(() => onPosted(item), item);
   }
   return { stopped: false };
+}
+
+// The same, in the WhatsApp window (positional arguments, as the server calls it).
+function publish(items, dir, onPosted, shouldStop, dryRun = false, onNote = () => {}, onPart = async () => {}) {
+  return runPublish(whatsAppDriver, items, dir, { onPosted, shouldStop, dryRun, onNote, onPart });
 }
 
 // Development aid: opens the text status editor, reads how it is built (accessibility
@@ -389,4 +430,4 @@ async function close() {
   page = null;
 }
 
-module.exports = { open, loginState, publish, close, findBrowser, inspectTextStatus, tryTextStatus, statusTexts, isTextStatus, lastDialogText: () => lastDialog };
+module.exports = { open, loginState, publish, runPublish, close, findBrowser, inspectTextStatus, tryTextStatus, statusTexts, isTextStatus, lastDialogText: () => lastDialog };

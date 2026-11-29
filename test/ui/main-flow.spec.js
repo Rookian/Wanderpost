@@ -68,7 +68,7 @@ test('pick, compose, review & publish a release', async ({ page, app }) => {
     // day intro, collage of photos 1 and 2 (no posts of their own), photo 3, video scene
     expect(part.items.map(i => i.type)).toEqual(['text', 'text', 'image', 'video']);   // intro and collage are pictures made from text posts
     expect(part.items.every(i => i.sentAt)).toBe(true);
-    expect(page.whatsapp.posted).toEqual(part.items.map(i => i.key));
+    expect(app.whatsapp.posted()).toEqual(part.items.map(i => i.file));
     const dir = path.join(app.trip, 'WhatsApp', 'Releases', releases[0].release, part.part);
     for (const it of part.items) expect(fs.existsSync(path.join(dir, it.file)), it.file).toBe(true);
     expect(part.items.some(i => i.type === 'video')).toBe(true);

@@ -26,7 +26,7 @@ test('publish only the first day; the second stays in the draft', async ({ page,
   const keys = releases[0].parts[0].items.map(i => i.key);
   expect(keys).toHaveLength(3);
   expect(keys.filter(k => k.startsWith('img:'))).toEqual(['img:IMG_20260309_081200.jpg', 'img:IMG_20260309_094000.jpg']);
-  expect(page.whatsapp.posted).toEqual(keys);
+  expect(app.whatsapp.posted()).toEqual(releases[0].parts[0].items.map(i => i.file));
 
   // the draft still holds the second day
   await page.locator('#tabReleases').click();
