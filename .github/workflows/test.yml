@@ -1,5 +1,5 @@
 # Runs all tests on every push and pull request.
-# - Linux: unit, API and UI tests (Google Chrome, WhatsApp and outside services simulated)
+# - Linux: lint, unit, API and UI tests (Google Chrome, WhatsApp and outside services simulated)
 # - Windows: unit and API tests, since Wanderpost runs on Windows (paths, ffmpeg lookup)
 name: Tests
 
@@ -26,6 +26,7 @@ jobs:
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm ci
+      - run: npm run lint
       - name: Install Google Chrome for Playwright
         run: npx playwright install --with-deps chrome
       - run: npm run test:unit
