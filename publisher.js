@@ -345,6 +345,8 @@ async function runPublish(driver, items, dir, { onPosted, shouldStop = () => fal
         }
         break;
       } catch (err) {
+        // which part of a long text was going out (for "It is there": then that part is sent)
+        if (texts && texts.length > 1 && err.part == null) Object.assign(err, { part: Math.min(textsDone + 1, texts.length), parts: texts.length });
         if (err.uncertain) throw err;   // recording a sent part failed
         err.item = item;
         if (driver.windowGone(err)) throw Object.assign(err, { closed: true });

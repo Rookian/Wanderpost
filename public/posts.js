@@ -2753,7 +2753,7 @@ async function resumePublish(job, arrivedKey) {
   const inReview = $('#postsDlg').open && !$('#postsProgress').hidden;
   try {
     if (arrivedKey) {
-      await api('/api/releases/sent', { release: job.release, part: job.part, keys: [arrivedKey], sent: true });
+      await api('/api/publish/arrived', { release: job.release, part: job.part, key: arrivedKey });
       await loadReleases();
       if (inPostsView()) { renderGallery({ reveal: false }); renderEditor(); }
     }

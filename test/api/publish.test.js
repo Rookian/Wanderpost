@@ -119,6 +119,37 @@ test('publishing a release', async t => {
     } finally { await app.stop(); }
   });
 
+  await t.test('a long text uncertain at part 2, "It is there": Continue sends only part 3', async () => {
+    const app = await startServer({ journey: true, whatsapp: { fail: { '04_text.jpg (2/3)': 'after' } } });
+    try {
+      await makeRelease(app);
+      await app.api('POST', '/api/publish/open');
+      await app.api('POST', '/api/publish/start', PART);
+      const job = await waitDone(app);
+      assert.equal(job.why, 'uncertain');
+      assert.deepEqual([job.failedPart, job.failedParts], [2, 3]);
+      const r = await app.api('POST', '/api/publish/arrived', { ...PART, key: 'text:1' });
+      assert.equal(r.data.textsSent, 2);
+      assert.ok(!(await sentKeys(app)).includes('text:1'), 'not ticked: part 3 is still to go');
+      await app.api('POST', '/api/publish/start', PART);
+      assert.equal((await waitDone(app)).error, null);
+      assert.deepEqual(app.whatsapp.posted().filter(p => p.startsWith('04_')), ['04_text.jpg (1/3)', '04_text.jpg (3/3)']);
+      assert.ok((await sentKeys(app)).includes('text:1'));
+    } finally { await app.stop(); }
+  });
+
+  await t.test('"It is there" for a photo ticks it', async () => {
+    const app = await startServer({ journey: true, whatsapp: { fail: { '01_IMG_20260309_081200.jpg': 'after' } } });
+    try {
+      await makeRelease(app);
+      await app.api('POST', '/api/publish/open');
+      await app.api('POST', '/api/publish/start', PART);
+      await waitDone(app);
+      await app.api('POST', '/api/publish/arrived', { ...PART, key: 'img:IMG_20260309_081200.jpg' });
+      assert.deepEqual(await sentKeys(app), ['img:IMG_20260309_081200.jpg']);
+    } finally { await app.stop(); }
+  });
+
   await t.test('Stop after this post, and a dry run that ticks nothing', async () => {
     const app = await startServer({ journey: true, whatsapp: { delayMs: 300 } });
     try {

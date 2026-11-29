@@ -2193,6 +2193,24 @@ const routes = {
     return { item: it };
   },
   // Marks posts of one part as sent (or not), with the time.
+  // "It is there": the post that stopped publishing as uncertain did arrive. For a long
+  // text in several statuses that is the part that was going out, not the whole post:
+  // the next run continues with the part after it.
+  'POST /api/publish/arrived': async body => {
+    if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
+    const job = publishJob || lastPublishOutcome();
+    const partOfText = job && !job.running && job.release === body.release && job.part === body.part &&
+      job.failedKey === body.key && job.failedParts > 1 && job.failedPart < job.failedParts;
+    if (partOfText) {
+      await updateManifest(body.release, body.part, m => {
+        const it = m.items.find(x => x.key === body.key);
+        if (it) it.textsSent = Math.max(Number(it.textsSent) || 0, job.failedPart);
+      });
+      return { ok: true, textsSent: job.failedPart };
+    }
+    await markSent(body.release, body.part, [body.key], true);
+    return { ok: true };
+  },
   'POST /api/releases/sent': async body => {
     if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
     await markSent(body.release, body.part, Array.isArray(body.keys) ? body.keys : [], !!body.sent);
@@ -2270,6 +2288,7 @@ const routes = {
       } catch (err) {
         job.error = err.message || String(err);
         job.failedKey = err.item ? err.item.key : job.currentKey;
+        if (err.parts > 1) Object.assign(job, { failedPart: err.part, failedParts: err.parts });
         job.why = err.closed ? 'closed' : err.uncertain ? 'uncertain' : /did not accept/i.test(job.error) ? 'refused' : 'error';
       } finally {
         job.running = false;
