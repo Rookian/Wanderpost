@@ -317,7 +317,7 @@ const whatsAppDriver = {
 // long text that becomes several statuses, so a later run starts after it
 // (item.textsSent). If either fails, the post went out but may not be recorded: that
 // counts as uncertain too, so it is not sent again without asking.
-async function runPublish(driver, items, dir, { onPosted, shouldStop = () => false, dryRun = false, onNote = () => {}, onPart = async () => {} }) {
+async function runPublish(driver, items, dir, { onPosted, shouldStop = () => false, dryRun = false, onNote = () => {}, onPart = async () => {}, onItem = () => {} }) {
   if ((await driver.loginState()) !== 'ready') throw new Error('WhatsApp Web is not signed in');
   driver.setNote(onNote);
   const record = async (fn, item) => {
@@ -325,6 +325,7 @@ async function runPublish(driver, items, dir, { onPosted, shouldStop = () => fal
   };
   for (const item of items) {
     if (shouldStop()) return { stopped: true };
+    onItem(item);   // before anything goes out: the server notes which post is going out
     const texts = isTextStatus(item) ? statusTexts(item) : null;
     // parts of a long text that are out already, also from an earlier run (never sent twice)
     let textsDone = Math.max(0, Math.min(Number(item.textsSent) || 0, texts ? texts.length : 0));
@@ -366,8 +367,8 @@ async function runPublish(driver, items, dir, { onPosted, shouldStop = () => fal
 }
 
 // The same, in the WhatsApp window (positional arguments, as the server calls it).
-function publish(items, dir, onPosted, shouldStop, dryRun = false, onNote = () => {}, onPart = async () => {}) {
-  return runPublish(whatsAppDriver, items, dir, { onPosted, shouldStop, dryRun, onNote, onPart });
+function publish(items, dir, onPosted, shouldStop, dryRun = false, onNote = () => {}, onPart = async () => {}, onItem = () => {}) {
+  return runPublish(whatsAppDriver, items, dir, { onPosted, shouldStop, dryRun, onNote, onPart, onItem });
 }
 
 // Development aid: opens the text status editor, reads how it is built (accessibility

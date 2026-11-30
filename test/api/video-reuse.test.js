@@ -33,4 +33,11 @@ test('video clips are reused only when made the same way', { skip: !hasFfmpeg &&
   await app.api('POST', '/api/rotate', { name: 'VID_20260310_152000.mp4', value: 90 });
   assert.equal((await render(app, b, '04_VID.mp4', { start: 1, end: 4 })).reused, null, 'turned since: rendered');
   assert.ok((await render(app, b, '05_VID.mp4', { start: 1, end: 4 })).reused, 'turned the same way: reused');
+  await app.api('POST', '/api/crop', { name: 'VID_20260310_152000.mp4', crop: { x: 0.1, y: 0.1, w: 0.6, h: 0.6 } });
+  assert.equal((await render(app, b, '06_VID.mp4', { start: 1, end: 4 })).reused, null, 'cropped since: rendered');
+  await app.api('POST', '/api/grade', { name: 'VID_20260310_152000.mp4', grade: { warmth: 30 } });
+  assert.equal((await render(app, b, '07_VID.mp4', { start: 1, end: 4 })).reused, null, 'colours changed: rendered');
+  assert.ok((await render(app, b, '08_VID.mp4', { start: 1, end: 4 })).reused, 'same crop and colours: reused');
+  const renders = JSON.parse(require('fs').readFileSync(require('path').join(app.trip, 'WhatsApp', 'Releases', '_renders.json'), 'utf8'));
+  assert.ok(Object.keys(renders).every(k => !k.includes('.rendering-')), 'only finished files are listed');
 });

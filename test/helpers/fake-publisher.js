@@ -10,7 +10,7 @@
 //     "fail": { "<label>": "before" | "after" | "refuse" | "close" } }
 // <label> is the file name, or "<file> (n/m)" for part n of a long text. "before" fails
 // before Send (tried again), "after" after Send (uncertain), "refuse" as a file WhatsApp
-// doesn't accept, "close" as a closed window. A failure happens once, then the plan
+// doesn't accept, "close" as a closed window, "crash" ends the whole server process. A failure happens once, then the plan
 // entry is removed. Every post that "went out" is appended to WANDERPOST_FAKE_LOG.
 const fs = require('fs');
 const path = require('path');
@@ -34,6 +34,7 @@ async function post(label, dryRun) {
   if (what === 'before') throw new Error(`Fake: ${label} failed before Send`);
   if (what === 'refuse') throw new Error(`WhatsApp did not accept ${label}`);
   if (what === 'close') throw new Error('Target page, context or browser has been closed');
+  if (what === 'crash') process.exit(13);   // the app dies while the post is going out
   if (dryRun) return;
   sendClicked = true;
   if (what === 'after') throw new Error(`Fake: no confirmation for ${label}`);
@@ -61,8 +62,8 @@ module.exports = {
   lastDialogText: () => null,
   inspectTextStatus: async () => ({ fake: true }),
   tryTextStatus: async () => ({ fake: true }),
-  publish: (items, dir, onPosted, shouldStop, dryRun = false, onNote = () => {}, onPart = async () => {}) =>
-    real.runPublish(driver, items, dir, { onPosted, shouldStop, dryRun, onNote, onPart }),
+  publish: (items, dir, onPosted, shouldStop, dryRun = false, onNote = () => {}, onPart = async () => {}, onItem = () => {}) =>
+    real.runPublish(driver, items, dir, { onPosted, shouldStop, dryRun, onNote, onPart, onItem }),
   runPublish: real.runPublish,
   statusTexts: real.statusTexts,
   isTextStatus: real.isTextStatus,

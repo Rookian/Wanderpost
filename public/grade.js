@@ -55,6 +55,17 @@
     return 'g' + h.toString(16).padStart(8, '0') + f.toString(16).padStart(8, '0');
   }
 
+  // Releases made before 2026-11-29 stored a shorter id (djb2 only). Both count as the
+  // same grade, so those posts don't look changed.
+  function legacyGradeId(g) {
+    if (!g) return '';
+    const str = [g.uw, ...(g.gains || []), ...SLIDERS.map(k => g[k])].join(',');
+    let h = 5381;
+    for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
+    return 'g' + h.toString(16);
+  }
+  const sameGrade = (id, g) => (id || '') === gradeId(g) || (!!id && id === legacyGradeId(g));
+
   // A .cube 3D LUT of the grade, for ffmpeg's lut3d filter.
   function gradeCube(g, n = 33) {
     const { m, o } = gradeMatrix(g);
@@ -94,6 +105,6 @@
     return [r, g, b].map(v => Math.round(clamp(mean / Math.max(v, 1), 0.5, 2.6) * 1000) / 1000);
   }
 
-  const api = { SLIDERS, cleanGrade, gradeMatrix, gradeId, gradeCube, gradePixels, grayWorldGains };
+  const api = { SLIDERS, cleanGrade, gradeMatrix, gradeId, sameGrade, gradeCube, gradePixels, grayWorldGains };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Grade = api;
 })(typeof window !== 'undefined' ? window : globalThis);

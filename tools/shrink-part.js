@@ -6,7 +6,7 @@
 //   maxMB: the size limit in MB (1 MB = 1,000,000 bytes); default: the part's own limit.
 //
 // The originals are taken from the journey folder written in the part's release.json
-// (sourceFolder). Only posts that are not sent yet are changed.
+// (sourceFolder). Only posts that are not sent yet are changed. Close Wanderpost first.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -32,15 +32,15 @@ async function main() {
     const name = partFileName(it.file);
     const out = path.join(partDir, name);
     fs.copyFileSync(out, path.join(backupDir, name));
-    const tmp = path.join(partDir, name.replace(/\.mp4$/i, '.new.mp4'));
-    const { size, kbps } = await renderStatusVideo(path.join(m.sourceFolder, it.source), { start: it.start, end: it.end, speed: it.speed || 1 }, tmp, limits);
-    fs.renameSync(tmp, out);
+    // rendered into a temporary file and renamed over the old one when complete
+    const { size, kbps } = await renderStatusVideo(path.join(m.sourceFolder, it.source), { start: it.start, end: it.end, speed: it.speed || 1 }, out, limits);
     console.log(`${name}: ${(it.size / 1e6).toFixed(1)} MB -> ${(size / 1e6).toFixed(1)} MB (${kbps} kbit/s)`);
     it.size = size;
     changed++;
   }
   if (!changed) { console.log('Nothing to do: every video not sent yet is within the limit.'); return; }
-  const tmp = `${mf}.${process.pid}.tmp`;
+  // Run this while Wanderpost is closed: the app and this script would both write release.json.
+  const tmp = `${mf}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(m, null, 2));
   fs.renameSync(tmp, mf);
   console.log(`release.json updated (${changed} video${changed === 1 ? '' : 's'}). Backups: ${backupDir}`);

@@ -150,8 +150,8 @@ function releaseChanges(item, e = entryFor(item.postKey || item.key)) {
     picture = item.format !== 'original';  // an old file with a blurred background
   }
   if (e.kind === 'media' && (item.rotate || 0) !== rotOf(e.source)) picture = true; // turned since
-  if (e.kind === 'media' && (item.grade || '') !== Grade.gradeId(gradeOf(e.source))) picture = true; // colours changed
-  if (e.kind === 'media' && (item.crop || '') !== cropKey((itemOf(e.source) || {}).crop)) picture = true; // cropped since
+  if (e.kind === 'media' && !Grade.sameGrade(item.grade, gradeOf(e.source))) picture = true; // colours changed
+  if (e.kind === 'media' && !sameCropKey(item.crop, cropKey((itemOf(e.source) || {}).crop))) picture = true; // cropped since
   if (e.type === 'video' && (item.speed || 1) !== (e.speed || 1)) picture = true;    // speed changed
   if (picture) out.push('picture');
   return out.length ? out : null;
@@ -2037,6 +2037,9 @@ async function flushPosts() {
   if (!posts.saveTimer) return;
   clearTimeout(posts.saveTimer);
   posts.saveTimer = null;
+  // _posts.json couldn't be read: saving now would replace it with what is shown (little
+  // or nothing). Changes stay in the page until it is read again.
+  if (posts.loadError) { toast('Not saved: _posts.json could not be read. Reload the page once it can be read again.'); return; }
   // The folder is sent along, so a save that arrives after switching folders is ignored.
   try {
     await api('/api/posts', { folder: posts.folder, data: posts.data });
@@ -2049,7 +2052,11 @@ async function loadPosts() {
   await flushPosts();
   stopPostVideo();
   let data = null;
-  try { if (state.folder) data = (await api('/api/posts')).data; } catch (err) { toast(err.message); }
+  posts.loadError = null;
+  try { if (state.folder) data = (await api('/api/posts')).data; } catch (err) {
+    posts.loadError = err.message;
+    alert(err.message);
+  }
   posts.folder = state.folder;
   posts.migrated = false;
   posts.dropped = false;
@@ -3360,7 +3367,7 @@ function initPosts() {
     if (!posts.saveTimer) return;
     clearTimeout(posts.saveTimer);
     posts.saveTimer = null;
-    navigator.sendBeacon('/api/posts', new Blob([JSON.stringify({ folder: posts.folder, data: posts.data })], { type: 'application/json' }));
+    if (!posts.loadError) navigator.sendBeacon('/api/posts', new Blob([JSON.stringify({ folder: posts.folder, data: posts.data })], { type: 'application/json' }));
   });
   setMode(lastStep(), true);
 }

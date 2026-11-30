@@ -38,23 +38,28 @@ async function startServer(opts = {}) {
   const postedLog = path.join(base, 'whatsapp-posted.log');
   fs.writeFileSync(planFile, JSON.stringify({ login: 'ready', delayMs: 50, fail: {}, ...(opts.whatsapp || {}) }));
   const port = await freePort();
-  const proc = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--no-restart', '--no-browser'], {
-    cwd: ROOT,
-    // Fixture videos store their time in UTC like cameras do; the trip is in UTC+8.
-    env: {
-      ...process.env, WANDERPOST_HOME: home, WANDERPOST_PORT: String(port), TZ: opts.tz || 'Asia/Makassar',
-      WANDERPOST_FAKE_PUBLISHER: path.join(__dirname, 'fake-publisher.js'), WANDERPOST_FAKE_PLAN: planFile, WANDERPOST_FAKE_LOG: postedLog,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let log = '';
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`server did not start:\n${log}`)), 15000);
-    const onData = d => { log += d; if (/is running at/.test(log)) { clearTimeout(timer); resolve(); } };
-    proc.stdout.on('data', onData);
-    proc.stderr.on('data', d => { log += d; });
-    proc.on('exit', code => { clearTimeout(timer); reject(new Error(`server exited (${code}):\n${log}`)); });
-  });
+  let proc, log = '';
+  // Starts the server process (again, for restart()) and waits until it listens.
+  async function launch() {
+    proc = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--no-restart', '--no-browser'], {
+      cwd: ROOT,
+      // Fixture videos store their time in UTC like cameras do; the trip is in UTC+8.
+      env: {
+        ...process.env, WANDERPOST_HOME: home, WANDERPOST_PORT: String(port), TZ: opts.tz || 'Asia/Makassar',
+        WANDERPOST_FAKE_PUBLISHER: path.join(__dirname, 'fake-publisher.js'), WANDERPOST_FAKE_PLAN: planFile, WANDERPOST_FAKE_LOG: postedLog,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let started = false;
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`server did not start:\n${log}`)), 15000);
+      const onData = d => { log += d; if (!started && /is running at/.test(log.slice(-400))) { started = true; clearTimeout(timer); resolve(); } };
+      proc.stdout.on('data', onData);
+      proc.stderr.on('data', d => { log += d; });
+      proc.on('exit', code => { clearTimeout(timer); if (!started) reject(new Error(`server exited (${code}):\n${log}`)); });
+    });
+  }
+  await launch();
   const url = `http://127.0.0.1:${port}`;
 
   async function api(method, route, body) {
@@ -74,14 +79,24 @@ async function startServer(opts = {}) {
     journey = r.data.journey;
   }
 
-  async function stop() {
+  async function kill() {
     proc.removeAllListeners('exit');
-    if (proc.exitCode === null) {
+    if (proc.exitCode === null && proc.signalCode === null) {
       proc.kill();
       await new Promise(r => proc.once('exit', r));
     }
+  }
+  async function stop() {
+    await kill();
     fs.rmSync(base, { recursive: true, force: true, maxRetries: 3 });
   }
+  /** Starts the server again with the same settings and journey (after a crash, for example). */
+  async function restart() {
+    await kill();
+    await launch();
+  }
+  /** Resolves when the server process has ended by itself. */
+  const exited = () => new Promise(r => { if (proc.exitCode !== null) r(proc.exitCode); else proc.once('exit', r); });
 
   const whatsapp = {
     /** Changes how the fake WhatsApp behaves (merged into plan.json). */
@@ -93,7 +108,7 @@ async function startServer(opts = {}) {
     posted: () => (fs.existsSync(postedLog) ? fs.readFileSync(postedLog, 'utf8').split('\n').filter(Boolean) : []),
   };
 
-  return { url, port, home, trip, journey, api, stop, whatsapp, log: () => log };
+  return { url, port, home, trip, journey, api, stop, restart, exited, whatsapp, log: () => log };
 }
 
 module.exports = { startServer, ROOT, FIXTURE_TRIP };

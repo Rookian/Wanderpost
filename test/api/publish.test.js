@@ -81,8 +81,8 @@ test('publishing a release', async t => {
       assert.equal(job.why, 'uncertain');
       assert.equal(job.failedKey, 'img:IMG_20260309_094000.jpg');
       assert.deepEqual(await sentKeys(app), ['img:IMG_20260309_081200.jpg']);
-      // the user looked: "It is there" -> tick it, then continue
-      await app.api('POST', '/api/releases/sent', { ...PART, keys: [job.failedKey], sent: true });
+      // the user looked: "It is there" (as the page sends it) -> ticked, then continue
+      await app.api('POST', '/api/publish/arrived', { ...PART, key: job.failedKey });
       await app.api('POST', '/api/publish/start', PART);
       assert.equal((await waitDone(app)).error, null);
       const posted = app.whatsapp.posted();
@@ -146,6 +146,34 @@ test('publishing a release', async t => {
       await app.api('POST', '/api/publish/start', PART);
       await waitDone(app);
       await app.api('POST', '/api/publish/arrived', { ...PART, key: 'img:IMG_20260309_081200.jpg' });
+      assert.deepEqual(await sentKeys(app), ['img:IMG_20260309_081200.jpg']);
+    } finally { await app.stop(); }
+  });
+
+  await t.test('a text with parts out already can\'t be changed any more', async () => {
+    const app = await startServer({ journey: true, whatsapp: { fail: { '04_text.jpg (2/3)': 'close' } } });
+    try {
+      await makeRelease(app);
+      await app.api('POST', '/api/publish/open');
+      await app.api('POST', '/api/publish/start', PART);
+      await waitDone(app);
+      const r = await app.api('POST', '/api/releases/item', { ...PART, key: 'text:1', item: { file: '04_text.jpg', type: 'text', text: 'Neu' } });
+      assert.equal(r.status, 409);
+      assert.match(r.data.error, /The first part of this text went out already/);
+    } finally { await app.stop(); }
+  });
+
+  await t.test('the app dies while a post goes out: after the restart it asks whether it arrived', async () => {
+    const app = await startServer({ journey: true, whatsapp: { fail: { '02_IMG_20260309_094000.jpg': 'crash' } } });
+    try {
+      await makeRelease(app);
+      await app.api('POST', '/api/publish/open');
+      await app.api('POST', '/api/publish/start', PART);
+      await app.exited();
+      await app.restart();
+      const { job } = (await app.api('GET', '/api/publish/status')).data;
+      assert.equal(job.why, 'uncertain');
+      assert.equal(job.failedKey, 'img:IMG_20260309_094000.jpg');
       assert.deepEqual(await sentKeys(app), ['img:IMG_20260309_081200.jpg']);
     } finally { await app.stop(); }
   });

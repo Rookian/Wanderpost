@@ -70,6 +70,11 @@ function mediaStyle(it) {
   return parts.length ? parts.join(';') : null;
 }
 const cropKey = c => (c ? [c.x, c.y, c.w, c.h].join(',') : '');
+// Two crop keys mean the same crop (rounding of edge crops changed on 2026-11-29).
+const sameCropKey = (a, b) => {
+  const pa = String(a || '').split(',').filter(Boolean).map(Number), pb = String(b || '').split(',').filter(Boolean).map(Number);
+  return pa.length === pb.length && pa.every((v, i) => Math.abs(v - pb[i]) < 1e-3);
+};
 
 // Turned files (R / Shift+R): the original stays as it is, pictures and videos are shown
 // turned (CSS, see .rot in style.css) and the release files are made turned.

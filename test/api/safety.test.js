@@ -35,8 +35,12 @@ test('only the app\'s own page may use the server', async t => {
     assert.equal((await raw(app, { headers: { ...ok, Host: `localhost:${app.port}` } })).status, 200);
   });
 
-  await t.test('requests the browser marks as cross-site are refused', async () => {
+  await t.test('requests the browser marks as cross-site are refused (opening the app from a link is fine)', async () => {
     assert.equal((await raw(app, { route: '/media?name=IMG_20260309_081200.jpg', headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+    const nav = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' };
+    assert.equal((await raw(app, { route: '/', headers: nav })).status, 200, 'a link to the app');
+    assert.equal((await raw(app, { route: '/media?name=IMG_20260309_081200.jpg', headers: nav })).status, 403);
+    assert.equal((await raw(app, { headers: { ...nav, 'X-Wanderpost': '1' } })).status, 403, 'not the API');
     assert.equal((await raw(app, { headers: { ...ok, 'Sec-Fetch-Site': 'same-origin' } })).status, 200);
   });
 
@@ -70,7 +74,7 @@ test('release manifests can\'t point outside their part folder', async t => {
   t.after(() => app.stop());
   const part = { release: '2026-03-10 release 1', part: 'part 1 of 1' };
   await app.api('POST', '/api/posts/prepare', part);
-  for (const file of ['../../../../etc/passwd', '..\\..\\secret.jpg', 'C:\\Windows\\win.ini', '01_ok/../../x.jpg', 'x.jpg']) {
+  for (const file of ['../../../../etc/passwd', '..\\..\\secret.jpg', 'C:\\Windows\\win.ini', '01_ok/../../x.jpg', 'x.jpg', '01_x.jpg.', '01_x.jpg ', '01_x\u0001.jpg', '01_x:stream.jpg']) {
     const r = await app.api('POST', '/api/releases/manifest', { ...part, manifest: { items: [{ key: 'k', n: 1, file, type: 'image' }] } });
     assert.equal(r.status, 400, file);
   }
@@ -121,6 +125,41 @@ test('captions are never lost by a bad request', async t => {
       assert.equal(r.status, 400, body);
     }
   });
+});
+
+test('a damaged file is never replaced by an almost empty one', async t => {
+  const app = await startServer({ journey: true });
+  t.after(() => app.stop());
+  const posts = path.join(app.trip, '_posts.json'), favs = path.join(app.trip, '_favorites.json');
+  fs.writeFileSync(posts, '{"texts": {"a": {"caption": "Gr');           // cut off
+  fs.writeFileSync(favs, '{"favorites": ["IMG_20260309_081200.jpg"');   // cut off
+  const read = await app.api('GET', '/api/posts');
+  assert.equal(read.status, 500, 'the page is told, instead of getting "no posts"');
+  assert.match(read.data.error, /damaged/);
+  assert.equal((await app.api('POST', '/api/posts', { folder: app.trip, data: { texts: {} } })).status, 500);
+  assert.equal(fs.readFileSync(posts, 'utf8'), '{"texts": {"a": {"caption": "Gr');
+  assert.equal((await app.api('POST', '/api/favorite', { name: 'IMG_20260309_094000.jpg', value: true })).status, 500);
+  assert.equal(fs.readFileSync(favs, 'utf8'), '{"favorites": ["IMG_20260309_081200.jpg"');
+});
+
+test('saving much less than before always keeps a backup first', async t => {
+  const app = await startServer({ journey: true });
+  t.after(() => app.stop());
+  const file = path.join(app.trip, '_posts.json');
+  const big = { texts: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`t${i}`, { caption: 'Ein langer Text '.repeat(10) }])) };
+  await app.api('POST', '/api/posts', { folder: app.trip, data: big });
+  await app.api('POST', '/api/posts', { folder: app.trip, data: { texts: { a: { caption: 'x' } } } });  // first backup
+  await app.api('POST', '/api/posts', { folder: app.trip, data: { texts: {} } });                       // within 10 min, but shrinking
+  const backups = [1, 2, 3].map(i => `${file}.bak${i}`).filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8'));
+  assert.ok(backups.some(b => b.includes('Ein langer Text')), 'the big version is kept');
+});
+
+test('settings.json saved with a BOM (Notepad) is read', async t => {
+  const app = await startServer({ settings: '\ufeff{"mapPageUrl": "https://example.org/map/"}' });
+  t.after(() => app.stop());
+  const state = (await app.api('GET', '/api/state')).data;
+  assert.equal(state.settingsProblem, null);
+  assert.equal(state.mapPageUrl, 'https://example.org/map/');
 });
 
 test('parallel changes are all kept', async t => {

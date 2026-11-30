@@ -31,5 +31,5 @@ test('shrink-part renders a too large video again and backs up the old one', { s
   assert.ok(fs.existsSync(path.join(backup, '01_VID.mp4')));
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'release.json'), 'utf8'));
   assert.equal(m.items[0].size, fs.statSync(path.join(dir, '01_VID.mp4')).size);
-  assert.deepEqual(fs.readdirSync(dir).filter(n => n.includes('.new.')), []);
+  assert.deepEqual(fs.readdirSync(dir).filter(n => n.includes('.rendering-')), [], 'no temporary files left');
 });

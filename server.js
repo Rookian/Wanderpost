@@ -74,7 +74,7 @@ function loadSettings() {
   if (!st) { settingsProblem = null; settingsCache = settingsCache && !settingsMtime ? settingsCache : {}; settingsMtime = 0; return structuredClone(settingsCache); }
   if (!settingsCache || st.mtimeMs !== settingsMtime) {
     try {
-      const data = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+      const data = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8').replace(/^\ufeff/, ''));  // Notepad may add a BOM
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('not a JSON object');
       settingsCache = data;
       settingsProblem = null;
@@ -285,6 +285,8 @@ function saveMetaCacheSoon() {
 // while it is bigger than 5 GB (previews of long videos are large).
 async function cleanCache() {
   const MAX_AGE = 30 * 864e5, MAX_BYTES = 5e9;
+  // the cache folder of the app's first name
+  await fsp.rm(path.join(os.tmpdir(), 'media-picker-previews'), { recursive: true, force: true }).catch(() => {});
   const files = [];
   for (const name of await fsp.readdir(PREVIEW_DIR).catch(() => [])) {
     if (name === path.basename(META_CACHE_FILE)) continue;
@@ -355,6 +357,7 @@ async function readLoved(folder) {
 
 const setLoved = (...a) => withLock(path.join(a[0], LOVED_FILE), () => setLovedNow(...a));
 async function setLovedNow(folder, name, value) {
+  await assertReadable(path.join(folder, LOVED_FILE));
   const loved = await readLoved(folder);
   if (value) loved.add(name); else loved.delete(name);
   const file = path.join(folder, LOVED_FILE);
@@ -364,6 +367,7 @@ async function setLovedNow(folder, name, value) {
 
 const setFavorite = (...a) => withLock(path.join(a[0], FAVORITES_FILE), () => setFavoriteNow(...a));
 async function setFavoriteNow(folder, name, value) {
+  await assertReadable(path.join(folder, FAVORITES_FILE));
   const favs = await readFavorites(folder);
   if (value) favs.add(name); else favs.delete(name);
   const file = path.join(folder, FAVORITES_FILE);
@@ -387,6 +391,7 @@ async function readRotations(folder) {
 
 const setRotation = (...a) => withLock(path.join(a[0], ROTATIONS_FILE), () => setRotationNow(...a));
 async function setRotationNow(folder, name, deg) {
+  await assertReadable(path.join(folder, ROTATIONS_FILE));
   const rot = await readRotations(folder);
   const d = ((Math.round(Number(deg) / 90) * 90) % 360 + 360) % 360;
   if (d) rot[name] = d; else delete rot[name];
@@ -424,6 +429,7 @@ async function readCrops(folder) {
 
 const setCrop = (...a) => withLock(path.join(a[0], CROPS_FILE), () => setCropNow(...a));
 async function setCropNow(folder, name, crop) {
+  await assertReadable(path.join(folder, CROPS_FILE));
   const all = await readCrops(folder);
   const c = cleanCrop(crop);
   if (c) all[name] = c; else delete all[name];
@@ -451,6 +457,7 @@ async function readGrades(folder) {
 
 const setGrade = (...a) => withLock(path.join(a[0], GRADES_FILE), () => setGradeNow(...a));
 async function setGradeNow(folder, name, grade) {
+  await assertReadable(path.join(folder, GRADES_FILE));
   const all = await readGrades(folder);
   const g = Grade.cleanGrade(grade);
   if (g) all[name] = g; else delete all[name];
@@ -486,6 +493,7 @@ async function readThumbTimes(folder) {
 
 const setThumbTime = (...a) => withLock(path.join(a[0], THUMBS_FILE), () => setThumbTimeNow(...a));
 async function setThumbTimeNow(folder, name, t) {
+  await assertReadable(path.join(folder, THUMBS_FILE));
   const all = await readThumbTimes(folder);
   const v = Number.isFinite(t) && t >= 0 ? Math.round(t * 10) / 10 : null;
   if (v == null) delete all[name]; else all[name] = v;
@@ -510,6 +518,7 @@ async function readScenes(videoFile) {
 
 const writeScenes = (videoFile, scenes) => withLock(videoFile + CUTS_SUFFIX, () => writeScenesNow(videoFile, scenes));
 async function writeScenesNow(videoFile, scenes) {
+  await assertReadable(videoFile + CUTS_SUFFIX);
   const clean = scenes
     .map(s => {
       const sc = { start: Math.round(+s.start * 1000) / 1000, end: Math.round(+s.end * 1000) / 1000 };
@@ -1141,13 +1150,33 @@ async function getDayMap(pins, w, h) {
 // photos are copied (or scaled down), video scenes are cut by ffmpeg.
 
 // The browser owns the format of _posts.json (see posts.js); the server only stores it.
+// null when there is no _posts.json yet. A file that is there but can't be read (busy,
+// damaged) is an error: the page must not start from nothing and save that over it.
 async function readPosts(folder) {
+  let text;
+  try { text = await fsp.readFile(path.join(folder, POSTS_FILE), 'utf8'); } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw Object.assign(new Error(`_posts.json can't be read right now (${err.code || err.message}). Nothing is saved; try again in a moment.`), { code: 503 });
+  }
   try {
-    const j = JSON.parse(await fsp.readFile(path.join(folder, POSTS_FILE), 'utf8'));
-    return j && typeof j === 'object' ? j : null;
+    const j = JSON.parse(text.replace(/^\ufeff/, ''));
+    if (j && typeof j === 'object' && !Array.isArray(j)) return j;
+    throw new Error('not a JSON object');
   } catch (err) {
-    logUnlessMissing('readPosts', err);
-    return null;
+    throw Object.assign(new Error(`_posts.json is damaged (${err.message}). Nothing is saved; the last versions are in _posts.json.bak1 to .bak3.`), { code: 500 });
+  }
+}
+
+// Before changing a file: if it is there but can't be read (busy, damaged), stop, so a
+// change never replaces its content with an almost empty list.
+async function assertReadable(file) {
+  let text;
+  try { text = await fsp.readFile(file, 'utf8'); } catch (err) {
+    if (err.code === 'ENOENT') return;
+    throw Object.assign(new Error(`${path.basename(file)} can't be read right now (${err.code || err.message}); try again in a moment.`), { code: 503 });
+  }
+  try { JSON.parse(text.replace(/^\ufeff/, '')); } catch (err) {
+    throw Object.assign(new Error(`${path.basename(file)} is damaged (${err.message}); nothing was changed.`), { code: 500 });
   }
 }
 
@@ -1156,15 +1185,21 @@ const writePosts = (folder, data) => withLock(path.join(folder, POSTS_FILE), () 
 // versions are kept as _posts.json.bak1..3 (at most one new backup per 10 minutes).
 const POSTS_BACKUPS = 3, POSTS_BACKUP_EVERY_MS = 10 * 60 * 1000;
 
-async function backupPosts(file) {
+async function backupPosts(file, data) {
   if (!fs.existsSync(file)) return;
   try {
+    const st = await fsp.stat(file);
+    // much less than before (or nothing): always keep the old version first
+    const shrinking = data === null || JSON.stringify(data).length < st.size / 2;
     const newest = await fsp.stat(`${file}.bak1`).catch(() => null);
-    if (newest && Date.now() - newest.mtimeMs < POSTS_BACKUP_EVERY_MS) return;
+    if (!shrinking && newest && Date.now() - newest.mtimeMs < POSTS_BACKUP_EVERY_MS) return;
     for (let i = POSTS_BACKUPS - 1; i >= 1; i--) {
       if (fs.existsSync(`${file}.bak${i}`)) await renameRetry(`${file}.bak${i}`, `${file}.bak${i + 1}`);
     }
     await fsp.copyFile(file, `${file}.bak1`);
+    // Windows keeps the copied file's time; the backup's own time is what counts here.
+    const now = new Date();
+    await fsp.utimes(`${file}.bak1`, now, now);
   } catch (err) {
     logOnce('posts backup', err);
   }
@@ -1172,7 +1207,8 @@ async function backupPosts(file) {
 
 async function writePostsNow(folder, data) {
   const file = path.join(folder, POSTS_FILE);
-  await backupPosts(file);
+  await assertReadable(file);
+  await backupPosts(file, data);
   if (data === null) await fsp.rm(file, { force: true });
   else await writeJsonAtomic(file, data);
 }
@@ -1222,7 +1258,9 @@ const outDir = body => releaseDir(body.release, body.part);
 // point outside its part folder.
 function partFileName(name) {
   const n = String(name || '');
-  if (!/^\d{2,3}_[^<>:"/\\|?*]{1,120}$/.test(n) || n.includes('..') || n !== path.basename(n)) {
+  // no control characters, nothing Windows would strip (a dot or space at the end)
+  // eslint-disable-next-line no-control-regex
+  if (!/^\d{2,3}_[^<>:"/\\|?*\x00-\x1f]{1,120}$/.test(n) || /[. ]$/.test(n) || n.includes('..') || n !== path.basename(n)) {
     throw Object.assign(new Error(`Invalid file name in the release: ${n.slice(0, 80)}`), { code: 400 });
   }
   return n;
@@ -1305,13 +1343,20 @@ async function listReleases() {
 const LAST_PUBLISH_FILE = path.join(HOME_DIR, 'last-publish.json');
 function saveLastPublish(job) {
   if (job.dryRun) return;
-  writeJsonAtomic(LAST_PUBLISH_FILE, { folder: currentFolder, job }).catch(err => logOnce('last publish not saved', err));
+  writeJsonAtomic(LAST_PUBLISH_FILE, { folder: job.folder || currentFolder, job }).catch(err => logOnce('last publish not saved', err));
 }
 function lastPublishOutcome() {
   try {
-    const { folder, job } = JSON.parse(fs.readFileSync(LAST_PUBLISH_FILE, 'utf8'));
+    let { folder, job } = JSON.parse(fs.readFileSync(LAST_PUBLISH_FILE, 'utf8'));
+    if (!job || !currentFolder || !sameFolder(folder, currentFolder)) return null;
+    // Still "running" on disk: the app stopped while posting. Whether that post went out is
+    // unknown, so the page asks.
+    if (job.running) {
+      job = { ...job, running: false, why: 'uncertain', failedKey: job.currentKey,
+        error: 'Wanderpost stopped while this post was going out.', current: null, note: null };
+    }
     // only an interrupted run is worth explaining; a finished one is visible in the release
-    return currentFolder && sameFolder(folder, currentFolder) && job && !job.running && (job.error || job.stopped) ? job : null;
+    return job.error || job.stopped ? job : null;
   } catch (err) {
     logUnlessMissing('lastPublishOutcome', err);
     return null;
@@ -1327,7 +1372,8 @@ async function updateManifest(release, part, change) {
     await writeJsonAtomic(file, m);
     return res;
   });
-  await writeReleaseOverview(release);
+  // The overview is a summary for people; the manifest above is what counts.
+  await writeReleaseOverview(release).catch(err => logOnce('release overview', err));
   return out;
 }
 
@@ -1383,16 +1429,27 @@ async function renderStatusVideo(src, scene, out, limits) {
   const audio = speed < 1 ? await hasAudio(src) : true;
   const lut = grade ? await gradeLutFile(grade) : null;
   const fps = await videoFps(src);
-  let kbps = videoBitrateK(seconds, limits), size;
-  for (let attempt = 1; ; attempt++) {
-    await run(ffmpeg, statusVideoArgs(src, start, end, out, limits, kbps, rotate, speed, audio, lut, crop, fps), lut ? { cwd: PREVIEW_DIR } : {});
-    size = (await fsp.stat(out)).size;
-    if (size <= limits.maxVideoMB * MB_BYTES) break;
-    if (attempt >= 3) throw new Error(`still ${(size / MB_BYTES).toFixed(1)} MB after 3 tries (limit ${limits.maxVideoMB} MB)`);
-    kbps = Math.floor(kbps * 0.7);
-  }
+  // Rendered into a temporary file and renamed when it is complete, so a failed or stopped
+  // render never leaves a half file under the real name; the list of renders is updated
+  // for the finished file only.
   const root = releasesDirOf(path.dirname(src));
-  if (path.resolve(out).startsWith(path.resolve(root) + path.sep)) await recordRender(out, recipe, root);
+  const listed = path.resolve(out).startsWith(path.resolve(root) + path.sep);
+  if (listed) await forgetRender(out, root);
+  const tmp = out.replace(/\.mp4$/i, '') + `.rendering-${crypto.randomBytes(3).toString('hex')}.mp4`;
+  let kbps = videoBitrateK(seconds, limits), size;
+  try {
+    for (let attempt = 1; ; attempt++) {
+      await run(ffmpeg, statusVideoArgs(src, start, end, tmp, limits, kbps, rotate, speed, audio, lut, crop, fps), lut ? { cwd: PREVIEW_DIR } : {});
+      size = (await fsp.stat(tmp)).size;
+      if (size <= limits.maxVideoMB * MB_BYTES) break;
+      if (attempt >= 3) throw new Error(`still ${(size / MB_BYTES).toFixed(1)} MB after 3 tries (limit ${limits.maxVideoMB} MB)`);
+      kbps = Math.floor(kbps * 0.7);
+    }
+    await renameRetry(tmp, out);
+  } finally {
+    await fsp.rm(tmp, { force: true }).catch(() => {});
+  }
+  if (listed) await recordRender(out, recipe, root);
   return { size, kbps };
 }
 
@@ -1416,6 +1473,17 @@ async function recordRender(out, recipe, root = releasesDir()) {
   await withLock(file, async () => {
     const all = await readRenders(root);
     all[path.relative(root, out).split(path.sep).join('/')] = recipe;
+    await writeJsonAtomic(file, all);
+  }).catch(err => logOnce('render list not saved', err));
+}
+
+async function forgetRender(out, root = releasesDir()) {
+  const file = path.join(root, RENDERS_FILE);
+  await withLock(file, async () => {
+    const all = await readRenders(root);
+    const key = path.relative(root, out).split(path.sep).join('/');
+    if (!(key in all)) return;
+    delete all[key];
     await writeJsonAtomic(file, all);
   }).catch(err => logOnce('render list not saved', err));
 }
@@ -2172,6 +2240,10 @@ const routes = {
       if (i < 0) throw Object.assign(new Error('Not in this part'), { code: 404 });
       const old = m.items[i];
       if (old.sentAt) throw Object.assign(new Error('Already sent; it can\'t be changed any more'), { code: 409 });
+      if (Number(old.textsSent) > 0) {
+        const out = Number(old.textsSent) === 1 ? 'The first part' : `The first ${old.textsSent} parts`;
+        throw Object.assign(new Error(`${out} of this text went out already; it can't be changed any more`), { code: 409 });
+      }
       const it = { ...(body.item || {}), key: old.key, n: old.n, sentAt: null };
       it.file = partFileName(it.file || old.file);
       const file = path.join(dir, it.file);
@@ -2199,7 +2271,7 @@ const routes = {
   'POST /api/publish/arrived': async body => {
     if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
     const job = publishJob || lastPublishOutcome();
-    const partOfText = job && !job.running && job.release === body.release && job.part === body.part &&
+    const partOfText = job && !job.running && job.why === 'uncertain' && job.release === body.release && job.part === body.part &&
       job.failedKey === body.key && job.failedParts > 1 && job.failedPart < job.failedParts;
     if (partOfText) {
       await updateManifest(body.release, body.part, m => {
@@ -2244,7 +2316,7 @@ const routes = {
     if (publishJob && publishJob.running) throw Object.assign(new Error('A part is being published already'), { code: 409 });
     // Claimed before the first await, so two quick starts can't both run.
     const job = publishJob = {
-      running: true, release: body.release, part: body.part, total: 0, done: 0, dryRun: !!body.dryRun,
+      running: true, release: body.release, part: body.part, folder: currentFolder, total: 0, done: 0, dryRun: !!body.dryRun,
       current: null, currentKey: null, error: null, stopRequested: false, started: stampFromDate(new Date()),
       // For the user: note = { retry: n } (trying a post again) or { slow: true } (still
       // sending); after it stopped: failedKey, and why = 'uncertain' (Send was clicked,
@@ -2272,18 +2344,25 @@ const routes = {
     }
     Object.assign(job, { total: items.length, current: items[0].file, currentKey: items[0].key });
     const dryRun = job.dryRun;
+    // Recording a post must go to the journey it was published from.
+    const sameJourney = () => {
+      if (!currentFolder || !sameFolder(job.folder, currentFolder)) throw new Error('Another journey was opened while publishing');
+    };
     (async () => {
       try {
         const res = await publisher.publish(items, dir, async item => {
+          sameJourney();
           if (!dryRun) await markSent(job.release, job.part, [item.key], true);
           job.done++;
           job.current = items[job.done] ? items[job.done].file : null;
           job.currentKey = items[job.done] ? items[job.done].key : null;
         }, () => job.stopRequested, dryRun, n => { job.note = n; },
-        (item, n) => updateManifest(job.release, job.part, m => {
+        (item, n) => { sameJourney(); return updateManifest(job.release, job.part, m => {
           const it = m.items.find(x => x.key === item.key);
           if (it) it.textsSent = n;
-        }));
+        }); },
+        // before each post: noted on disk, so a crash in the middle still asks "Did it arrive?"
+        item => { job.currentKey = item.key; if (!dryRun) saveLastPublish(job); });
         job.stopped = res.stopped;
       } catch (err) {
         job.error = err.message || String(err);
@@ -2419,7 +2498,10 @@ function guard(req, url) {
   const refuse = (msg, code = 403) => { throw Object.assign(new Error(msg), { code }); };
   if (!own.has(String(req.headers.host || '').toLowerCase())) refuse('Unknown host');
   const site = req.headers['sec-fetch-site'];
-  if (site === 'cross-site' || site === 'same-site') refuse('Requests from other sites are not allowed');
+  // Opening the app from a link on another site is fine (a top-level page load of the page
+  // itself); everything else from other sites is not.
+  const pageLoad = req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' && url.pathname === '/';
+  if ((site === 'cross-site' || site === 'same-site') && !pageLoad) refuse('Requests from other sites are not allowed');
   const origin = req.headers.origin;
   let ownOrigin = false;
   if (origin) {
@@ -2518,6 +2600,18 @@ function watchApp() {
   if (process.argv.includes('--child')) setInterval(tryRestart, 2000);
 }
 
+async function depsReady() {
+  const check = () => run(process.execPath, [path.join(APP_DIR, 'tools', 'check-deps.js')], { cwd: APP_DIR }).then(() => true, () => false);
+  if (await check()) return true;
+  // npm comes with Node.js; its script sits next to node.exe (Windows) or in lib/ (Linux).
+  const npmCli = [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')].find(f => fs.existsSync(f));
+  if (!npmCli) return false;
+  console.log('Installing what the new version needs …');
+  try { await run(process.execPath, [npmCli, 'install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: APP_DIR }); } catch (err) { logOnce('npm install', err); }
+  return check();
+}
+
 async function tryRestart() {
   if (!restartWanted || restarting) return;
   if (publishJob && publishJob.running) return;
@@ -2531,6 +2625,14 @@ async function tryRestart() {
     for (const f of files) await run(process.execPath, ['--check', path.join(APP_DIR, f)]);
   } catch {
     console.log('A changed file has an error: staying on the running version until it changes again.');
+    restartWanted = false;
+    restarting = false;
+    return;
+  }
+  // The new version may need a package that isn't installed yet (node --check doesn't
+  // load modules): install it first, or stay on the running version.
+  if (!(await depsReady())) {
+    console.log('The new version needs packages that could not be installed: staying on the running version. Run "npm install" in the app folder.');
     restartWanted = false;
     restarting = false;
     return;

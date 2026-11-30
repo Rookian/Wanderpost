@@ -65,3 +65,16 @@ test('publisher: only plain text posts become text statuses', () => {
   assert.ok(!publisher.isTextStatus({ type: 'image', text: 'x' }));
   assert.deepEqual(publisher.statusTexts({ type: 'text', text: 'Hello', caption: ' there ' }), ['Hello\n\nthere']);
 });
+
+test('grades: releases made with the older, shorter id still count as the same grade', () => {
+  const g = Grade.cleanGrade({ warmth: 20, saturation: 5 });
+  // the id as releases before 2026-11-29 stored it (djb2 only)
+  const str = [g.uw, ...(g.gains || []), ...Grade.SLIDERS.map(k => g[k])].join(',');
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
+  const legacy = 'g' + h.toString(16);
+  assert.ok(Grade.sameGrade(legacy, g));
+  assert.ok(Grade.sameGrade(Grade.gradeId(g), g));
+  assert.ok(!Grade.sameGrade(legacy, Grade.cleanGrade({ warmth: 21, saturation: 5 })));
+  assert.ok(Grade.sameGrade('', null) && Grade.sameGrade(undefined, null));
+});

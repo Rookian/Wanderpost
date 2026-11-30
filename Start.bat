@@ -7,5 +7,13 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+rem After an update a new package may be needed: install what is missing.
+node "%~dp0tools\check-deps.js" >nul 2>nul
+if errorlevel 1 (
+  echo Installing what the new version needs ...
+  pushd "%~dp0"
+  call npm install --omit=dev --no-audit --no-fund
+  popd
+)
 node "%~dp0server.js" %*
 if errorlevel 1 pause
