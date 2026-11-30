@@ -283,9 +283,12 @@ Two layers:
 - **The WhatsApp driver**: `open()` starts Chrome in English with the persistent profile
   `whatsapp-profile/`, `loginState()` reports `closed`, `loading`, `signin` or `ready`, and
   `postOne` / `postTextOne` operate WhatsApp Web. Controls are found by their accessible names
-  (for example `Close status posting view`), not by screen positions. After Send it waits
-  until "My status" shows a change (or "Sending" came and went) before the post counts as
-  sent; the server then writes `sentAt` into `release.json`.
+  (for example `Close status posting view`), not by screen positions. After Send the post
+  counts as sent when "My status" said "Sending" and stopped, or changed from before the
+  click; if neither is seen, after 15 s without "Sending" (a quick send between two looks).
+  The server then writes `sentAt` into `release.json`. Before each post the server notes it
+  in `last-publish.json`, so if the app dies in the middle, it asks afterwards whether that
+  post arrived.
 
 `publish(items, dir, onPosted, shouldStop, dryRun, onNote, onPart)` is `runPublish` with the
 WhatsApp driver; in tests the server loads `test/helpers/fake-publisher.js` instead.
@@ -385,7 +388,7 @@ All journey data is in the journey folder; app-wide data is in the app folder (o
 | `WhatsApp/Releases/_renders.json` | How each status video was made (scene, speed, turn, crop, colours, limits), for exact reuse | video rendering |
 | `…/part 1 of 1/captions.txt` | Captions to read (UTF-8 with BOM, CRLF) | `POST /api/posts/captions` |
 | `settings.json` (app) | Journeys, last journey, view state, API keys, `mapPageUrl`, `releaseLimits`, `aiModel`, export folders | server |
-| `last-publish.json` (app) | Why the last publishing stopped, for the page after a restart | publish job |
+| `last-publish.json` (app) | The post going out right now, and why the last publishing stopped; read after a restart or crash | publish job |
 | `places.json`, `maps/` (app) | Caches of place names and map images | server |
 | `whatsapp-profile/` (app) | Chrome profile with the WhatsApp Web sign-in | Chrome |
 | `wanderpost-previews/` (temp) | Thumbnails, previews, LUTs, `meta-cache.json` (video metadata); cleaned after 30 days or above 5 GB | server |

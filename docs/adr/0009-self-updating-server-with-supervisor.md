@@ -20,9 +20,11 @@ without opening a new browser tab.
 
 ## Consequences
 
-- Changes are live without user action; a syntax error keeps the old version running. Other
-  errors (a missing function, a half-finished `git pull`) are not caught by `node --check`:
-  the server restarts into the broken code.
+- Changes are live without user action; a syntax error keeps the old version running. A new
+  package the code needs is installed first (`tools/check-deps.js`, then `npm install`); if
+  that fails, the old version keeps running. Other errors (a missing function, a
+  half-finished `git pull`) are not caught: the server restarts into the broken code, and the
+  supervisor's crash restarts give up after a few tries.
 - A crash is restarted after a pause that grows (1, 2, 4 … 60 s); if it keeps crashing right
   after the start, the supervisor gives up and says so.
 - Every restart closes the WhatsApp window (it is signed in again from the profile).

@@ -30,4 +30,8 @@ without GPS fall back to the PC's time zone as before. iPhone videos keep their 
 - Phone videos (which have GPS) line up with photos wherever the PC's clock is set.
 - Action cams and drones often have no GPS in their metadata; for them the PC's time zone
   still counts, as the guide says.
-- One more dependency (small, data only).
+- One more dependency (small, data only). After an update, `Start.bat` and the self-update
+  install it (`tools/check-deps.js`).
+- When this came in, the cached metadata was dropped (cache version 2): videos with GPS
+  filmed while the PC was on another time zone move to their right time and, possibly, day,
+  also in a draft (their day intros follow). Releases already made keep their files.

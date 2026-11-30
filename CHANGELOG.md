@@ -26,8 +26,14 @@ listed by date rather than by version number. The project started in October 202
 - A release with a failed file posted later days first; now nothing becomes a release until
   every file is made.
 - "Reveal folder" could stop the app outside Windows; the restart could cut an export short.
+- If `_posts.json` or a marks file can't be read (busy or damaged), the app now says so and
+  saves nothing over it, instead of starting from an empty list.
+- If the app stops while a post is going out, it asks afterwards whether that post arrived.
+- A long text with parts already out can't be edited any more (the rest would not match).
 
 ### Changed
+- This version needs one new package (`tz-lookup`). `Start.bat` and the self-update install
+  it by themselves; if that fails, run `npm install` in the app folder once.
 - WhatsApp Web opens in English, which the publisher needs.
 - A crash restarts the app after a short pause; a second start opens the running app.
 - `tools/shrink-part.js` renders exactly like the app and works on any PC.
