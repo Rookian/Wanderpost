@@ -6,15 +6,20 @@ const { test, expect } = require('./fixtures');
 const order = page => page.locator('#gallery .gsec-new .card[data-key]').evaluateAll(cs => cs.map(c => c.dataset.key));
 
 async function drag(page, from, to, { at = 'center' } = {}) {
+  await from.scrollIntoViewIfNeeded();
   const a = await from.boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 3);
   await page.mouse.down();
   await page.mouse.move(a.x + a.width / 2 + 10, a.y + a.height / 3 + 10, { steps: 3 });
   await expect(page.locator('#gallery.reordering')).toBeVisible();   // small cards while dragging
-  const b = await to.boundingBox();
-  const x = at === 'left' ? b.x + 4 : at === 'right' ? b.x + b.width - 4 : b.x + b.width / 2;
-  await page.mouse.move(x, b.y + b.height / 2, { steps: 8 });
-  await page.waitForTimeout(100);
+  // Twice: the cards make room on the way, so the target may have moved.
+  for (let k = 0; k < 2; k++) {
+    const b = await to.boundingBox();
+    const x = at === 'left' ? b.x + 4 : at === 'right' ? b.x + b.width - 4 : b.x + b.width / 2;
+    await page.mouse.move(x, b.y + b.height / 2, { steps: 8 });
+    await page.waitForTimeout(250);
+  }
+  if (process.env.SHOT) await page.screenshot({ path: `/tmp/d-${Date.now()}.png` });
   await page.mouse.up();
   await expect(page.locator('#gallery.reordering')).toHaveCount(0);
 }
@@ -63,4 +68,34 @@ test('drag posts to a new place, one or several at once', async ({ page, app }) 
     await page.mouse.up();
     await expect.poll(() => order(page)).toEqual([b, c, a]);
   });
+});
+
+test('posts dragged out of time order get a section without a date', async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'New release' }).click();
+  for (let i = 0; i < 4; i++) {   // three photos of Monday, the first of Tuesday
+    await page.keyboard.press('p');
+    await page.keyboard.press('ArrowDown');
+  }
+  await expect(page.getByText(/Picking for Release 1 · 4 posts/)).toBeVisible();
+  await page.locator('#tabArrange').click();
+  const card = k => page.locator(`#gallery .gsec-new .card[data-key="${k}"]`);
+  const heads = () => page.locator('#gallery .gsec-new .gday').evaluateAll(hs => hs.map(h => h.firstChild.textContent));
+  const [a, b, c, tue] = await order(page);
+  expect((await heads()).length).toBe(2);
+
+  // Tuesday's photo right behind Monday's first: it stays exactly there, in its own
+  // section "Out of time order", between two parts of Monday.
+  await drag(page, card(tue), card(a), { at: 'right' });
+  await expect.poll(() => order(page)).toEqual([a, tue, b, c]);
+  const h = await heads();
+  expect(h).toHaveLength(3);
+  expect(h[1]).toBe('Out of time order');
+  expect(h[0]).toBe(h[2]);
+  expect(await card(a).evaluate(n => n.nextElementSibling.textContent)).toContain('Out of time order');
+
+  // Back to its place in time: the section is gone.
+  await drag(page, card(tue), card(c), { at: 'right' });
+  await expect.poll(() => order(page)).toEqual([a, b, c, tue]);
+  await expect.poll(heads).toHaveLength(2);
 });

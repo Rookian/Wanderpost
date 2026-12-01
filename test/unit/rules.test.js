@@ -97,3 +97,16 @@ test('older releases in parts: each part starts with an intro, none ends with on
   const split = R.releaseParts([intro('d1'), media('d1'), media('d1'), media('d1'), media('d1')], how, 3);
   assert.deepEqual(shape(split), [['intro d1', 'media d1', 'media d1'], ['auto intro d1', 'media d1', 'media d1']]);
 });
+
+test('posts dragged out of time order: which ones, and the day they are released under', () => {
+  const M = '2026-03-09', T = '2026-03-10', W = '2026-03-11';
+  const o = (days, fixed) => R.timeOrder(days, fixed);
+  assert.deepEqual(o([M, M, T, T]), { day: [M, M, T, T], moved: [false, false, false, false] }, 'in time order');
+  assert.deepEqual(o([M, T, M, T]), { day: [M, M, M, T], moved: [false, true, false, false] }, 'a Tuesday video between Monday posts');
+  assert.deepEqual(o([T, M, M, W]), { day: [M, M, M, W], moved: [true, false, false, false] }, 'at the start: the day of the first post in place');
+  assert.deepEqual(o([M, '', T, '']).moved, [false, false, false, false], 'text posts are never out of order on their own');
+  assert.deepEqual(o([M, T, '', M]).moved, [false, true, true, false], 'a text post after a moved post is part of that group');
+  assert.deepEqual(o([M, T, T, M, M, W]), { day: [M, M, M, M, M, W], moved: [false, true, true, false, false, false] }, 'a block of hotel pictures');
+  assert.deepEqual(o([T, M, T], [true, false, false]).moved, [false, false, false], 'day intros stay in place');
+  assert.deepEqual(o([]), { day: [], moved: [] });
+});

@@ -150,7 +150,45 @@
     return parts.map((p, k) => ({ name: `part ${k + 1} of ${parts.length}`, items: p }));
   }
 
+  // ---------- posts out of time order ----------
+  // Posts can be dragged out of time order (e.g. all hotel pictures together). In place
+  // are the most posts that are still in time order (the longest such sequence); the
+  // others are out of order. A text post (no day of its own, '') goes with the post before
+  // it; day intros (fixed) are always in place.
+  // days: each post's own day ("YYYY-MM-DD" or ''). Returns for each post whether it is
+  // out of order, and the day it is released under: its own, or for posts out of order
+  // the day of the post in place before them (at the start: of the first one in place).
+  function timeOrder(days, fixed = []) {
+    const idx = days.map((d, i) => i).filter(i => days[i] && !fixed[i]);
+    // Longest non-decreasing subsequence of the days, O(n log n).
+    const tails = [], tailAt = [], prev = new Array(days.length).fill(-1);
+    for (const i of idx) {
+      let lo = 0, hi = tails.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (tails[mid] <= days[i]) lo = mid + 1; else hi = mid; }
+      if (lo > 0) prev[i] = tailAt[lo - 1];
+      tails[lo] = days[i];
+      tailAt[lo] = i;
+    }
+    const inPlace = new Set();
+    for (let i = tails.length ? tailAt[tails.length - 1] : -1; i >= 0; i = prev[i]) inPlace.add(i);
+    const out = [];
+    let lastMoved = false;
+    for (let i = 0; i < days.length; i++) {
+      const moved = days[i] ? !fixed[i] && !inPlace.has(i) : lastMoved;
+      out.push(moved);
+      lastMoved = moved;
+    }
+    const firstDay = days.find((d, i) => d && (fixed[i] || inPlace.has(i))) || days.find(Boolean) || '';
+    let last = firstDay;
+    const day = days.map((d, i) => {
+      if (d && !out[i]) last = d;
+      return last;
+    });
+    return { day, moved: out };
+  }
+
   const api = {
+    timeOrder,
     addDays, daysBetween, weekStart, shortDay, dayRangeDe,
     pinKey, MAX_PINS, thinPins, mapSig, PIN_ALPHABET, encodePins, decodePins,
     mediaCount, plural, emptyIntros, partStartDay, releaseParts,

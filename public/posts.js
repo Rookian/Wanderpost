@@ -261,6 +261,11 @@ function buildEntries() {
       e.time = lastTime;
     }
   }
+  // Posts dragged out of time order get a section "Out of time order" in Compose and are
+  // released with the day before them (rules.js, timeOrder).
+  const own = out.map(e => (e.kind === 'media' || e.cfg.intro || e.cfg.collage ? (e.time || '').slice(0, 10) : ''));
+  const t = Rules.timeOrder(own, out.map(e => !!(e.cfg && e.cfg.intro)));
+  out.forEach((e, i) => { e.day = t.day[i]; e.moved = t.moved[i]; });
   posts.entries = out;
 }
 
@@ -901,24 +906,33 @@ function newSection() {
     grid.append(slotCard('＋ Text at the beginning', () => insertTextPost(null, 0)));
     const numbers = new Map();
     list.filter(e => !e.removed).forEach((e, i) => numbers.set(e.key, i + 1));
-    const dayCounts = {};
-    for (const e of list) { const d = (e.time || '').slice(0, 10); dayCounts[d] = (dayCounts[d] || 0) + 1; }
-    let lastDay = null;
-    for (const e of list) {
-      const day = (e.time || '').slice(0, 10);
-      if (day !== lastDay) {
+    // Sections: a day, or posts out of time order (no date; only their numbers count).
+    const sectionOf = e => (e.moved ? 'moved' : postDay(e));
+    const counts = {};
+    let k = 0, prevSec = null;
+    const secId = list.map(e => { const s = sectionOf(e); if (s !== prevSec) { k++; prevSec = s; } return k; });
+    for (const id of secId) counts[id] = (counts[id] || 0) + 1;
+    let lastSec = null;
+    list.forEach((e, i) => {
+      const day = postDay(e);
+      if (secId[i] !== lastSec) {
+        lastSec = secId[i];
+        if (e.moved) {
+          grid.append(el('div', { class: 'gday moved', title: 'Posts you moved out of time order. They are published where they are, with the day before them.' },
+            'Out of time order', el('span', { class: 'count' }, String(counts[secId[i]]))));
+          return grid.append(renderCard(e, numbers.get(e.key)));
+        }
         const intro = day && introFor(day);
         const introNew = intro && isNew({ key: `txt:${intro.id}` });
-        grid.append(el('div', { class: 'gday' }, dayLabel(e.time), el('span', { class: 'count' }, String(dayCounts[day])),
+        grid.append(el('div', { class: 'gday' }, dayLabel(day), el('span', { class: 'count' }, String(counts[secId[i]])),
           !day ? null : intro && !introNew
             ? el('span', { class: 'dayintro muted', title: 'This day\'s intro is in an earlier release; this release starts the day with it again, marked "Fortsetzung"' }, '🗺 continues')
             : intro
             ? el('button', { class: 'dayintro', title: 'Show the day intro', onclick: () => selectEntry(`txt:${intro.id}`) }, '🗺 Day intro ✓')
             : el('button', { class: 'dayintro', title: 'Insert a post with the date and a map of this day in front of it', onclick: () => addDayIntro(e, day) }, '＋ Day intro')));
-        lastDay = day;
       }
       grid.append(renderCard(e, numbers.get(e.key)));
-    }
+    });
     if (list.length) grid.append(slotCard('＋ Text at the end', () => insertTextPost(lastAnchor(), posts.data.texts.length)));
   });
 }
@@ -939,7 +953,7 @@ function itemDays(items) {
     if (own) return (prev = own);
     if (i.file) return prev;
     const e = entryFor(i.postKey || i.key);
-    return ((e && e.time) || '').slice(0, 10);
+    return e ? postDay(e) : '';
   });
 }
 
@@ -2095,7 +2109,8 @@ const exportList = () => exportEntries().filter(isNew);
 // keeps the order: WhatsApp shows statuses in the order they were posted.
 const PUBLISH_DAYS_DEFAULT = 2;
 let publishUntil = null;
-const postDay = e => (e.time || '').slice(0, 10);
+// The day a post is shown and released under (see buildEntries).
+const postDay = e => e.day != null ? e.day : (e.time || '').slice(0, 10);
 const draftDays = () => [...new Set(exportList().map(postDay).filter(Boolean))].sort();
 const releaseList = () => (publishUntil ? exportList().filter(e => postDay(e) <= publishUntil) : exportList());
 
@@ -2140,7 +2155,7 @@ function releaseItems(list) {
 }
 
 const isIntroItem = it => !!(it.e.cfg && it.e.cfg.intro);
-const itemDay = it => (it.e.cfg && it.e.cfg.intro ? it.e.cfg.intro.day : it.e.time || '').slice(0, 10);
+const itemDay = it => (it.e.cfg && it.e.cfg.intro ? it.e.cfg.intro.day : postDay(it.e)).slice(0, 10);
 
 // A day intro made for the start of a part, not stored as a post: the day's own intro
 // (date, map, place) again with "Fortsetzung" under the date when the day was begun

@@ -879,7 +879,7 @@ img.thumb-failed { background: #2b3f3e; }
 .chip.multi-note { background: #fff1ea; color: #9a3d1f; }
 .chip.multi-note .linkbtn { padding: 0; font-size: inherit; }
 .reordering-body, .reordering-body * { cursor: grabbing !important; user-select: none; }
-.card.drag-hidden { display: none; }
+.card.drag-hidden, .gday.drag-hidden { display: none; }
 .card.drop-gap .frame { background: rgba(25, 168, 164, .14); border: 2px dashed var(--lagoon); box-shadow: none; }
 #gallery.reordering .ggrid { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 10px 8px; }
 #gallery.reordering .card .meta, #gallery.reordering .card .cap, #gallery.reordering .card .add,
@@ -898,3 +898,7 @@ img.thumb-failed { background: #2b3f3e; }
 .collage-size input[type=range] { flex: 1; accent-color: var(--lagoon); }
 .collage-size button { padding: 4px 10px; font-size: 12px; }
 .collage-size button.on { background: var(--lagoon); color: #fff; border-color: var(--lagoon); }
+
+/* Compose: a section of posts moved out of time order (no date) */
+.gday.moved { color: #9a3d1f; }
+.gday.moved::before { content: '⇅'; font-size: 12px; letter-spacing: 0; }

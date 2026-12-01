@@ -148,6 +148,10 @@ Click a post to edit it on the right.
   select them with **Ctrl-click** (or **Shift-click** for a range) and drag one of them;
   **Esc** clears the selection. **Shift + ← / →** moves the post shown by one place. New
   picks slot in by time.
+- **Out of time order:** posts can be grouped by topic instead of time (e.g. all hotel
+  pictures together). Posts you move away from their day get a section **Out of time
+  order** without a date, right where you put them; only their numbers count. When you
+  publish only some days, they go with the day before them.
 - **Remove:** **Del** leaves a post out of the release; its pick stays (the tile says
   **Left out**). **Show removed** brings removed posts back into view.
 - **Location and places:** posts show where they were taken. Drone videos without GPS borrow

@@ -144,6 +144,14 @@ function startDrag(d) {
   d.gap = el('div', { class: 'card drop-gap' }, el('div', { class: 'frame' }));
   d.card.before(d.gap);
   for (const c of d.cards) c.classList.add('drag-hidden');
+  // A section whose posts are all being dragged: its header goes too.
+  for (const h of d.grid.querySelectorAll(':scope > .gday')) {
+    let n = h.nextElementSibling, empty = true;
+    for (; n && !n.classList.contains('gday'); n = n.nextElementSibling) {
+      if (n.dataset.key && !n.classList.contains('drag-hidden')) { empty = false; break; }
+    }
+    if (empty) h.classList.add('drag-hidden');
+  }
 
   // Small cards: keep the gap under the pointer while the list shrinks.
   g.classList.add('reordering');
@@ -190,7 +198,7 @@ function placeGap(d) {
   } else {
     let best = null, bestD = Infinity;
     for (const c of grid.querySelectorAll(':scope > .card[data-key]:not(.drag-hidden)')) {
-      const r = c.getBoundingClientRect();
+      const r = layoutRect(c);
       if (r.bottom < py - 400 || r.top > py + 400) continue;
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       // Rows count more than columns: the nearest card in the pointer's row wins.
@@ -199,7 +207,7 @@ function placeGap(d) {
       if (dist < bestD) { bestD = dist; best = c; }
     }
     if (!best) return;
-    const r = best.getBoundingClientRect();
+    const r = layoutRect(best);
     ref = best; before = px < r.left + r.width / 2;
   }
   const at = before ? ref : ref.nextElementSibling;
@@ -207,10 +215,20 @@ function placeGap(d) {
   slideCards(grid, () => { if (at) grid.insertBefore(d.gap, at); else grid.append(d.gap); });
 }
 
+// Where a card is in the layout, without the slide it may be in the middle of (so the
+// target doesn't run away from the pointer while the cards glide).
+function layoutRect(c) {
+  const r = c.getBoundingClientRect();
+  const t = getComputedStyle(c).transform;
+  if (!t || t === 'none') return r;
+  const m = new DOMMatrix(t);
+  return { left: r.left - m.m41, right: r.right - m.m41, top: r.top - m.m42, bottom: r.bottom - m.m42, width: r.width, height: r.height };
+}
+
 // FLIP: the cards glide to their new places instead of jumping.
 function slideCards(grid, change) {
-  const cards = [...grid.querySelectorAll(':scope > .card:not(.drag-hidden), :scope > .gday')];
-  const old = new Map(cards.map(c => [c, c.getBoundingClientRect()]));
+  const cards = [...grid.querySelectorAll(':scope > .card:not(.drag-hidden), :scope > .gday:not(.drag-hidden)')];
+  const old = new Map(cards.map(c => [c, c.getBoundingClientRect()]));  // where they are seen now
   change();
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   for (const c of cards) {
@@ -248,7 +266,7 @@ function endDrag(drop) {
   // Back to the normal size, the dropped post kept in view.
   g.classList.remove('reordering');
   if (d.gap) d.gap.remove();
-  for (const c of d.cards || []) c.classList.remove('drag-hidden');
+  for (const c of d.gallery.querySelectorAll('.drag-hidden')) c.classList.remove('drag-hidden');
   reorder.justDragged = true;
   setTimeout(() => { reorder.justDragged = false; }, 0);
   if (target) {
