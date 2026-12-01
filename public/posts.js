@@ -746,6 +746,7 @@ function renderGallery({ reveal = true } = {}) {
 
 function finishGallery(g, scroll, reveal) {
   g.scrollTop = scroll;
+  markMulti();
   const sel = g.querySelector('.card.sel');
   if (reveal && sel) sel.scrollIntoView({ block: 'nearest' });
   updatePostsSummary();
@@ -1071,12 +1072,12 @@ function renderCard(e, num, row = null) {
   const name = e.type === 'text' ? (e.cfg.intro ? 'Day intro' : e.cfg.mapsum ? 'Map summary' : e.cfg.collage ? 'Collage' : 'Text') : e.source;
   const caption = row ? row.item.caption || '' : fullCaption(e, v);
   const card = el('div', {
-    class: 'card' + (e.key === posts.selKey ? ' sel' : '') + (!row && e.removed ? ' removed' : '') + (row ? ' rel' : ''),
-    'data-key': e.key, draggable: row ? null : 'true',
+    class: 'card' + (e.key === posts.selKey ? ' sel' : '') + (!row && reorder.multi.has(e.key) ? ' multi' : '') + (!row && e.removed ? ' removed' : '') + (row ? ' rel' : ''),
+    'data-key': e.key,
     title: row
       ? `${row.item.file}\nDouble-click: the released file at real size`
-      : (e.type === 'text' ? (v.collage ? `Collage of ${v.collage.images.length} photos` : v.text || 'Text post') : e.source) + '\nDrag to move · double-click: real size',
-    onclick: () => selectEntry(e.key),
+      : (e.type === 'text' ? (v.collage ? `Collage of ${v.collage.images.length} photos` : v.text || 'Text post') : e.source) + '\nDrag to move · Ctrl/Shift-click: select several · double-click: real size',
+    onclick: row ? () => selectEntry(e.key) : ev => cardClick(ev, e.key),
     ondblclick: row
       ? () => {
         // A released photo or video: its original in the full screen, else the released file.
@@ -1139,43 +1140,7 @@ async function viewPost(e) {
   openViewer({ title: v.intro ? 'Day intro' : v.mapsum ? 'Map summary' : v.collage ? 'Collage' : 'Text post', type: 'canvas', canvas });
 }
 
-// Drag a card onto another: dropped on its left half it goes in front, on the right half behind.
-let dragKey = null;
-
-function addDragHandlers(card, e) {
-  const side = ev => {
-    const r = card.getBoundingClientRect();
-    return ev.clientX > r.left + r.width / 2;
-  };
-  card.addEventListener('dragstart', ev => {
-    dragKey = e.key;
-    ev.dataTransfer.effectAllowed = 'move';
-    ev.dataTransfer.setData('text/plain', e.key);
-    card.classList.add('dragging');
-  });
-  card.addEventListener('dragend', () => {
-    dragKey = null;
-    card.classList.remove('dragging');
-    for (const c of document.querySelectorAll('#gallery .drop-before, #gallery .drop-after')) c.classList.remove('drop-before', 'drop-after');
-  });
-  card.addEventListener('dragover', ev => {
-    if (!dragKey || dragKey === e.key) return;
-    ev.preventDefault();
-    const after = side(ev);
-    card.classList.toggle('drop-before', !after);
-    card.classList.toggle('drop-after', after);
-  });
-  card.addEventListener('dragleave', () => card.classList.remove('drop-before', 'drop-after'));
-  card.addEventListener('drop', ev => {
-    ev.preventDefault();
-    card.classList.remove('drop-before', 'drop-after');
-    if (dragKey && dragKey !== e.key) {
-      const moved = dragKey;
-      movePost(moved, e.key, side(ev));
-      selectEntry(moved);
-    }
-  });
-}
+// Dragging cards to reorder them: see reorder.js.
 
 // A post can have several cards (in the list of new posts and in release parts).
 function refreshCard(e) {

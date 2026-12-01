@@ -238,8 +238,9 @@ flowchart LR
     rules["<b>rules.js</b><br/>days, pins, counts,<br/>cutting a release (unit-tested)"]:::component
     collage["<b>collage.js</b><br/>collage templates, editor"]:::component
     posts["<b>posts.js</b><br/>Compose, Releases, Review & publish,<br/>day intros, map summaries, making releases"]:::component
+    reorderjs["<b>reorder.js</b><br/>dragging posts into order,<br/>selecting several"]:::component
     journeysjs["<b>journeys.js</b><br/>journeys page, dialog"]:::component
-    splash ~~~ icons ~~~ grade ~~~ app ~~~ textsplit ~~~ rules ~~~ collage ~~~ posts ~~~ journeysjs
+    splash ~~~ icons ~~~ grade ~~~ app ~~~ textsplit ~~~ rules ~~~ collage ~~~ posts ~~~ reorderjs ~~~ journeysjs
   end
   server["<b>Server</b><br/>[Container]"]:::container
 
@@ -248,6 +249,7 @@ flowchart LR
   journeysjs -- journeys --> server
   posts -. "uses state, helpers" .-> app
   collage -. "is a kind of text post" .-> posts
+  reorderjs -. "changes the order of" .-> posts
   posts -.-> textsplit
   posts -.-> rules
   app -.-> grade

@@ -345,11 +345,7 @@ dialog progress { width: 100%; height: 10px; accent-color: var(--ink); }
 .card.sel .frame::before { content: 'Viewing'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; padding: 4px 12px; border-radius: 999px; background: var(--lagoon); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; box-shadow: 0 4px 12px rgba(0, 0, 0, .3); pointer-events: none; animation: selfade 1.6s ease forwards; }
 .card.sel .meta { color: var(--lagoon-text); }
 .card.sel .meta .num, .card.sel .meta .name { color: var(--lagoon-text); font-weight: 800; }
-.card.dragging { opacity: .4; }
 /* where a dragged card will land: a bar left or right of the target card */
-.card.drop-before::before, .card.drop-after::after { content: ''; position: absolute; top: 0; height: calc(100% - 30px); width: 4px; border-radius: 2px; background: var(--ink); z-index: 2; }
-.card.drop-before::before { left: -8px; }
-.card.drop-after::after { right: -8px; }
 .card.removed .frame { opacity: .35; }
 .frame img, .frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .frame img.fg { object-fit: contain; }
@@ -876,3 +872,23 @@ img.thumb-loading {
 img.thumb-failed { background: #2b3f3e; }
 @keyframes thumb-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { img.thumb-loading { animation: none; } }
+
+/* Reordering in Compose (reorder.js) */
+.card.multi .frame { outline: 3px solid var(--coral, #ff7a59); outline-offset: 3px; }
+.card.multi.sel .frame { outline-color: var(--lagoon); }
+.chip.multi-note { background: #fff1ea; color: #9a3d1f; }
+.chip.multi-note .linkbtn { padding: 0; font-size: inherit; }
+.reordering-body, .reordering-body * { cursor: grabbing !important; user-select: none; }
+.card.drag-hidden { display: none; }
+.card.drop-gap .frame { background: rgba(25, 168, 164, .14); border: 2px dashed var(--lagoon); box-shadow: none; }
+#gallery.reordering .ggrid { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 10px 8px; }
+#gallery.reordering .card .meta, #gallery.reordering .card .cap, #gallery.reordering .card .add,
+#gallery.reordering .card .badge, #gallery.reordering .card .chip, #gallery.reordering .card .cgrade,
+#gallery.reordering .card .gone, #gallery.reordering .card.slot { display: none; }
+#gallery.reordering .card .frame { border-radius: 8px; box-shadow: none; transform: none; }
+#gallery.reordering .card.sel .frame::before { display: none; }
+#gallery.reordering .gday { margin-top: 2px; }
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; border-radius: 10px; overflow: hidden; box-shadow: 0 14px 30px rgba(12, 53, 50, .45); }
+.drag-ghost .frame { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 10px; }
+.drag-ghost .frame > :not(img):not(canvas) { display: none; }
+.drag-count { position: absolute; top: -2px; right: -2px; min-width: 24px; height: 24px; border-radius: 12px; background: var(--coral, #ff7a59); color: #fff; font-weight: 800; font-size: 13px; display: grid; place-items: center; padding: 0 6px; z-index: 2; }

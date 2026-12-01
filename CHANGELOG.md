@@ -10,6 +10,10 @@ listed by date rather than by version number. The project started in October 202
 - **🗺 Map summary** now opens the release: it goes in front of the first post and shows
   the whole release until you choose a week or other time frame.
 - Thumbnails that are still being made show a soft shimmer instead of a black box.
+- **Reordering in Compose:** while dragging, cards shrink so the release fits on the screen,
+  the others make room where the post will land, and the list scrolls near its edges. A
+  day's header takes a post to the start of that day. Several posts selected with
+  Ctrl-click or Shift-click move together.
 
 ## 2026-11-29 (later)
 

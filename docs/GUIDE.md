@@ -139,8 +139,13 @@ Click a post to edit it on the right.
   film strip, diagonal cut, slanted bands, tilted tiles, pin wall, honeycomb …) and a paper
   colour. Drag a photo in its frame to move it, use the mouse wheel to zoom. Photos in a
   collage are no posts of their own; **Split up** brings them back with their captions.
-- **Order:** drag a post onto another (left half: in front, right half: behind) or use
-  **Shift + ← / →**. New picks slot in by time.
+- **Order:** drag a post to its new place. While you drag, all cards shrink so the whole
+  release fits on the screen, the others make room where it will land, and the list scrolls
+  when you get near its top or bottom edge. Dropped on a day's header, the post goes to the
+  start of that day; **Esc** while dragging puts it back. To move several posts at once,
+  select them with **Ctrl-click** (or **Shift-click** for a range) and drag one of them;
+  **Esc** clears the selection. **Shift + ← / →** moves the post shown by one place. New
+  picks slot in by time.
 - **Remove:** **Del** leaves a post out of the release; its pick stays (the tile says
   **Left out**). **Show removed** brings removed posts back into view.
 - **Location and places:** posts show where they were taken. Drone videos without GPS borrow
