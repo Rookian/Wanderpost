@@ -866,3 +866,13 @@ body.focus #cropBar button { background: rgba(255, 255, 255, .08); color: #fff; 
 body.focus #cropBar button.primary, body.focus #cropAspects button.on { background: #fff; color: var(--ink); }
 body.focus #cropBar .clabel, body.focus #cropSize { color: rgba(255, 255, 255, .6); }
 body.focus #cropAspects { background: rgba(255, 255, 255, .08); }
+
+/* Thumbnails on their way from the server (see markThumbLoading in app.js) */
+img.thumb-loading {
+  background: linear-gradient(100deg, rgba(255, 255, 255, .04) 30%, rgba(255, 255, 255, .16) 50%, rgba(255, 255, 255, .04) 70%) #1d4a47;
+  background-size: 300% 100%;
+  animation: thumb-shimmer 1.4s ease-in-out infinite;
+}
+img.thumb-failed { background: #2b3f3e; }
+@keyframes thumb-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { img.thumb-loading { animation: none; } }

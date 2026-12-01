@@ -126,7 +126,21 @@ function el(tag, props = {}, ...children) {
     else e.setAttribute(k, v);
   }
   for (const c of children) if (c != null) e.append(c);
+  if (tag === 'img' && /^\/thumb\?/.test(props.src || '')) markThumbLoading(e);
   return e;
+}
+
+// A thumbnail the server still has to make (ffmpeg, e.g. after the preview cache was
+// cleared) takes a moment: until it arrives the card shows a soft shimmer instead of
+// a plain dark box, and a gentle "no preview" look if it cannot be made.
+function markThumbLoading(img) {
+  img.classList.add('thumb-loading');
+  const done = failed => {
+    img.classList.remove('thumb-loading');
+    img.classList.toggle('thumb-failed', failed);
+  };
+  img.addEventListener('load', () => done(false), { once: true });
+  img.addEventListener('error', () => done(true), { once: true });
 }
 
 function fmtTime(sec) {
