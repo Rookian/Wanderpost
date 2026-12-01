@@ -4,6 +4,13 @@ User-visible changes, newest first. Wanderpost is used from the repository, so c
 listed by date rather than by version number. The project started in October 2026 as
 "MediaPicker"; the history before 1 November 2026 is in the first commit.
 
+## 2026-12-01
+
+### Changed
+- **🗺 Map summary** now opens the release: it goes in front of the first post and shows
+  the whole release until you choose a week or other time frame.
+- Thumbnails that are still being made show a soft shimmer instead of a black box.
+
 ## 2026-11-29 (later)
 
 ### Security

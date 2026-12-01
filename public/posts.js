@@ -888,7 +888,7 @@ function newSection() {
     el('span', { class: 'chip new' }, `Draft · ${n} post${n === 1 ? '' : 's'}`),
     el('span', { class: 'grow' }),
     el('button', { onclick: () => openCollage(), title: 'Put two to four photos of this release together as one post' }, '▦ Collage'),
-    el('button', { onclick: addMapSummary, title: 'A map of the spots of a week, a time frame of your choice or the whole release' }, '🗺 Map summary'),
+    el('button', { onclick: addMapSummary, title: 'A map at the start of the release: its spots, or a week or time frame of your choice' }, '🗺 Map summary'),
     el('button', {
       class: 'primary', disabled: n ? null : '', onclick: openPostsExport,
       title: 'A last look, then everything goes to your WhatsApp Status',
@@ -1529,18 +1529,14 @@ const journeyDays = () => [...new Set(state.items.map(it => (it.date || '').slic
 // A map summary of the week (Monday to Sunday) of the selected post, or of the first
 // post of the draft; it goes after the last post of that week. Its time frame can be
 // changed in the editor.
+// A map summary opens the release: it goes in front of the release's first post (before
+// that day's intro, too) and covers the whole release until another time frame is chosen.
 function addMapSummary() {
   if (!state.folder || !hasDraft()) { toast('Start a new release first (＋ New release)'); return; }
   const list = visibleEntries().filter(e => isNew(e) && !e.removed);
-  const cur = curEntry();
-  const base = (cur && isNew(cur) && postDay(cur)) || (list.find(postDay) && postDay(list.find(postDay)));
-  if (!base) { toast('Pick photos or scenes for this release first'); return; }
-  const from = weekStart(base), to = addDays(from, 6);
-  const last = [...list].reverse().find(e => postDay(e) && postDay(e) <= to);
-  const extra = { mapsum: { scope: 'range', week: true, from, to }, text: '', bg: INTRO_BG };
-  if (last) insertTextAfter(last, extra);
-  else insertTextPost(lastAnchor(), posts.data.texts.length, extra);
-  toast(`Map summary of the week ${dayRangeDe(from, to)} added. Change its time frame on the right.`);
+  if (!list.some(postDay)) { toast('Pick photos or scenes for this release first'); return; }
+  insertTextBefore(list[0], { mapsum: { scope: 'release', week: false }, text: '', bg: INTRO_BG });
+  toast('Map summary of the whole release added at its start. Change its time frame on the right.');
 }
 
 function setMapsum(e, patch) {

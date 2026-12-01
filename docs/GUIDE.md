@@ -131,9 +131,10 @@ Click a post to edit it on the right.
   opens Google Maps, several open the [day map page](map/README.md). For a day without
   locations, type a place or leave the location out. Spots can be left out of the map one by
   one.
-- **🗺 Map summary:** a map of the spots of a week, a time frame of your choice or the whole
-  release, with a text that names the time frame until you write your own. Many spots are
-  merged so the map stays readable.
+- **🗺 Map summary:** opens the release: it goes in front of the release's first post and
+  shows a map of all its spots, with a text that names the time frame until you write your
+  own. On the right you can switch to a week or a time frame of your choice, and untick spots
+  to leave them off the map. Many spots are merged so the map stays readable.
 - **▦ Collage:** two to four photos as one post, in one of 10 designs (polaroids, postcard,
   film strip, diagonal cut, slanted bands, tilted tiles, pin wall, honeycomb …) and a paper
   colour. Drag a photo in its frame to move it, use the mouse wheel to zoom. Photos in a
