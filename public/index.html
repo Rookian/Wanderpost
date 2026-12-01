@@ -338,6 +338,13 @@
         <div class="field" id="collageBgField"><span>Paper</span>
           <div id="collageBg" class="swatches"></div>
         </div>
+        <div class="field" id="collageSizeField" hidden><span id="collageSizeLabel">Size of the photo</span>
+          <div class="collage-size">
+            <button id="collageFit" title="The whole photo in its frame">Whole photo</button>
+            <input id="collageSize" type="range" min="0" max="100" step="1" aria-label="Size of the photo in its frame">
+            <button id="collageFill" title="The photo just fills its frame">Fill frame</button>
+          </div>
+        </div>
         <p id="collageHint" class="muted"></p>
       </div>
     </div>

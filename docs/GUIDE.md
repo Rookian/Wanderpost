@@ -137,7 +137,9 @@ Click a post to edit it on the right.
   to leave them off the map. Many spots are merged so the map stays readable.
 - **▦ Collage:** two to four photos as one post, in one of 10 designs (polaroids, postcard,
   film strip, diagonal cut, slanted bands, tilted tiles, pin wall, honeycomb …) and a paper
-  colour. Drag a photo in its frame to move it, use the mouse wheel to zoom. Photos in a
+  colour. Click a photo in the preview to change its size with the slider (from the whole
+  photo to 3×; **Whole photo** / **Fill frame**, or the mouse wheel, or double-click), and
+  drag it to move it in its frame. Photos in a
   collage are no posts of their own; **Split up** brings them back with their captions.
 - **Order:** drag a post to its new place. While you drag, all cards shrink so the whole
   release fits on the screen, the others make room where it will land, and the list scrolls

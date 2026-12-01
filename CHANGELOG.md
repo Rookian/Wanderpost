@@ -14,6 +14,8 @@ listed by date rather than by version number. The project started in October 202
   the others make room where the post will land, and the list scrolls near its edges. A
   day's header takes a post to the start of that day. Several posts selected with
   Ctrl-click or Shift-click move together.
+- **Collages:** a photo can be made smaller than its frame, down to the whole photo, with a
+  size slider and the buttons **Whole photo** / **Fill frame** (also double-click).
 
 ## 2026-11-29 (later)
 

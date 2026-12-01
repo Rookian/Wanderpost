@@ -2,7 +2,9 @@
 // Collages: two to four photos of the draft as one post, laid out by a template.
 // A collage is stored like a text post (posts.data.texts) with
 //   collage: { tpl, images: [{ name, fx, fy, zoom }], bg }
-// fx / fy: which part of a photo its frame shows (0…1, 0.5 = middle); zoom: 1…3.
+// fx / fy: which part of a photo its frame shows (0…1, 0.5 = middle); zoom: the photo's
+// size, 1 = it just fills its frame, up to 3; below 1 down to the whole photo in the frame
+// (the rest of the frame is paper, or the white card), and then fx / fy place it there.
 // Photos in a collage are no posts of their own. Uses helpers from app.js and posts.js.
 
 // The Status picture (as SW × SH in posts.js, which is loaded after this file).
@@ -135,7 +137,7 @@ function redrawCollages() {
     for (const e of posts.entries) if (e.cfg && e.cfg.collage) refreshCard(e);
     const cur = curEntry();
     if (cur && cur.cfg && cur.cfg.collage) drawPostPreview();
-    if ($('#collageDlg').open) drawCollageDlg();
+    if ($('#collageDlg').open) { renderCollageSize(); drawCollageDlg(); }
   });
 }
 
@@ -147,9 +149,15 @@ function collageFit(img, im, r) {
   const oc = it && it.crop ? cropInOriginal(it.crop, rot) : { x: 0, y: 0, w: 1, h: 1 };
   const sw = oc.w * mw, sh = oc.h * mh;
   const dw = side ? sh : sw, dh = side ? sw : sh;
-  const f = Math.max(r.w / dw, r.h / dh) * Math.min(3, Math.max(1, im.zoom || 1));
-  return { mw, mh, rot, oc, sw, sh, f, overX: dw * f - r.w, overY: dh * f - r.h };
+  const cover = Math.max(r.w / dw, r.h / dh);
+  const minZoom = Math.min(r.w / dw, r.h / dh) / cover;  // the whole photo in the frame
+  const zoom = clampZoom(im.zoom, minZoom);
+  const f = cover * zoom;
+  return { mw, mh, rot, oc, sw, sh, f, zoom, minZoom, overX: dw * f - r.w, overY: dh * f - r.h };
 }
+
+const COLLAGE_ZOOM_MAX = 3;
+const clampZoom = (z, min) => Math.min(COLLAGE_ZOOM_MAX, Math.max(min, z || 1));
 
 // The outline of a frame's photo, around its own middle; grow: that many px bigger.
 function framePath(ctx, f, grow = 0) {
@@ -304,10 +312,11 @@ function drawCollage(ctx, c, k = 1, full = k > 0.2) {
     ctx.save();
     framePath(ctx, f);
     ctx.clip();
-    ctx.fillStyle = '#c3cecb';
-    ctx.fillRect(-f.w / 2, -f.h / 2, f.w, f.h);
     let s = im && itemOf(im.name) ? collageImg(im.name, full) : null;
     if (s && s.error && !full) s = collageImg(im.name, true);  // no small picture: the real one
+    // Behind a photo made smaller than its frame: the white card, or the paper.
+    ctx.fillStyle = s && s.img ? (f.mat || f.ring ? '#fdfcf8' : c.bg || COLLAGE_BGS[0]) : '#c3cecb';
+    ctx.fillRect(-f.w / 2, -f.h / 2, f.w, f.h);
     if (s && s.img) {
       const fit = collageFit(s.img, im, f);
       ctx.translate((0.5 - (im.fx ?? 0.5)) * fit.overX, (0.5 - (im.fy ?? 0.5)) * fit.overY);
@@ -325,6 +334,16 @@ function drawCollage(ctx, c, k = 1, full = k > 0.2) {
     }
     ctx.restore();
     for (const d of f.deco || []) drawCollageDeco(ctx, d, k);
+    // In the dialog: the photo whose size the slider changes.
+    if (c.sel === i && c.images.length > 1) {
+      ctx.save();
+      framePath(ctx, f);
+      ctx.lineWidth = 3 / k;
+      ctx.setLineDash([14 / k, 10 / k]);
+      ctx.strokeStyle = '#19a8a4';
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.restore();
   });
 }
@@ -362,6 +381,7 @@ function openCollage(entry = null) {
     tpl: c ? collageTemplate(c.tpl).id : COLLAGE_TEMPLATES[0].id,
     images: c ? c.images.map(i => ({ ...i })) : sel && sel.type === 'image' && isNew(sel) && !sel.removed ? [{ name: sel.source }] : [],
     bg: c && c.bg ? c.bg : COLLAGE_BGS[0],
+    sel: 0,  // the photo the size slider is for
   };
   if (!entry && collageChoices().length < 2) { cd = null; toast('A collage needs at least two photos in this release. Pick them first (P in Pick).'); return; }
   $('#collageTitle').textContent = entry ? 'Change collage' : 'New collage';
@@ -418,8 +438,9 @@ function renderCollageDlg() {
   const missing = tpl.n - n;
   $('#collageHint').textContent = missing > 0
     ? `Click ${missing === 1 ? 'one more photo' : `${missing} more photos`} below for this layout.`
-    : 'Drag a photo in the preview to move it in its frame, turn the mouse wheel over it to zoom.';
+    : 'Click a photo in the preview, then make it smaller or bigger with the slider (or the mouse wheel over it). Drag it to move it in its frame; double-click: whole photo ↔ fill the frame.';
   $('#collageGo').disabled = missing !== 0;
+  renderCollageSize();
   drawCollageDlg();
 }
 
@@ -458,6 +479,7 @@ function initCollageCanvas() {
     const hit = cd && collageFrameAt(ev);
     if (!hit) return;
     drag = { ...hit, x: ev.clientX, y: ev.clientY };
+    if (cd.sel !== hit.i) { cd.sel = hit.i; renderCollageSize(); drawCollageDlg(); }
     canvas.setPointerCapture(ev.pointerId);
     ev.preventDefault();
   });
@@ -469,8 +491,9 @@ function initCollageCanvas() {
     const clamp = v => Math.min(1, Math.max(0, v));
     // The move as seen in the (maybe tilted) frame.
     const [dx, dy] = unturn((ev.clientX - drag.x) * drag.perPx, (ev.clientY - drag.y) * drag.perPx, drag.f.rot || 0);
-    if (k.overX > 1) im.fx = clamp((im.fx ?? 0.5) - dx / k.overX);
-    if (k.overY > 1) im.fy = clamp((im.fy ?? 0.5) - dy / k.overY);
+    // Bigger than its frame: which part shows; smaller: where in the frame it sits.
+    if (Math.abs(k.overX) > 1) im.fx = clamp((im.fx ?? 0.5) - dx / k.overX);
+    if (Math.abs(k.overY) > 1) im.fy = clamp((im.fy ?? 0.5) - dy / k.overY);
     drag.x = ev.clientX;
     drag.y = ev.clientY;
     drawCollageDlg();
@@ -482,16 +505,83 @@ function initCollageCanvas() {
     const hit = cd && collageFrameAt(ev);
     if (!hit) return;
     ev.preventDefault();
-    const im = cd.images[hit.i];
-    im.zoom = Math.min(3, Math.max(1, (im.zoom || 1) * (ev.deltaY < 0 ? 1.08 : 1 / 1.08)));
-    drawCollageDlg();
+    cd.sel = hit.i;
+    const lim = collageZoomLimits(hit.i);
+    if (!lim) return;
+    setCollageZoom(hit.i, lim.zoom * (ev.deltaY < 0 ? 1.08 : 1 / 1.08));
   }, { passive: false });
+  canvas.addEventListener('dblclick', ev => {
+    const hit = cd && collageFrameAt(ev);
+    const lim = hit && collageZoomLimits(hit.i);
+    if (!lim) return;
+    cd.sel = hit.i;
+    // Whole photo ↔ filling the frame.
+    const im = cd.images[hit.i];
+    im.fx = im.fy = 0.5;
+    setCollageZoom(hit.i, Math.abs(lim.zoom - lim.min) < 0.01 && lim.min < 1 ? 1 : lim.min);
+  });
+  $('#collageSize').addEventListener('input', ev => {
+    if (cd && cd.sel != null) setCollageZoom(cd.sel, zoomFromSlider(cd.sel, +ev.target.value));
+  });
+  $('#collageFit').addEventListener('click', () => {
+    if (!cd || cd.sel == null) return;
+    const lim = collageZoomLimits(cd.sel);
+    if (!lim) return;
+    cd.images[cd.sel].fx = cd.images[cd.sel].fy = 0.5;
+    setCollageZoom(cd.sel, lim.min);
+  });
+  $('#collageFill').addEventListener('click', () => { if (cd && cd.sel != null) setCollageZoom(cd.sel, 1); });
+}
+
+// How small and big a photo of the dialog can be in its frame (null while not loaded).
+function collageZoomLimits(i) {
+  const im = cd.images[i], f = collageTemplate(cd.tpl).frames[i];
+  const s = im && f ? collageImg(im.name, true) : null;
+  if (!s || !s.img) return null;
+  const k = collageFit(s.img, im, f);
+  return { min: k.minZoom, zoom: k.zoom };
+}
+
+function setCollageZoom(i, z) {
+  const lim = collageZoomLimits(i);
+  if (!lim) return;
+  cd.images[i].zoom = +clampZoom(z, lim.min).toFixed(3);
+  renderCollageSize();
+  drawCollageDlg();
+}
+
+// The slider runs from the whole photo (0) over "fills the frame" to 3× (100), evenly
+// on a log scale so small and big steps feel the same.
+function sliderFromZoom(i, z) {
+  const lim = collageZoomLimits(i);
+  if (!lim) return 50;
+  const lo = Math.log(lim.min), hi = Math.log(COLLAGE_ZOOM_MAX);
+  return hi > lo ? Math.round((Math.log(z) - lo) / (hi - lo) * 100) : 0;
+}
+function zoomFromSlider(i, v) {
+  const lim = collageZoomLimits(i);
+  if (!lim) return 1;
+  const lo = Math.log(lim.min), hi = Math.log(COLLAGE_ZOOM_MAX);
+  return Math.exp(lo + (hi - lo) * v / 100);
+}
+
+// The size controls for the photo clicked in the preview.
+function renderCollageSize() {
+  const field = $('#collageSizeField');
+  const ok = cd && cd.sel != null && cd.images[cd.sel];
+  const lim = ok && collageZoomLimits(cd.sel);
+  field.hidden = !lim;
+  if (!lim) return;
+  $('#collageSizeLabel').textContent = `Size of photo ${cd.sel + 1}`;
+  $('#collageSize').value = String(sliderFromZoom(cd.sel, lim.zoom));
+  $('#collageFit').classList.toggle('on', Math.abs(lim.zoom - lim.min) < 0.01);
+  $('#collageFill').classList.toggle('on', Math.abs(lim.zoom - 1) < 0.01);
 }
 
 function saveCollage() {
   const tpl = collageTemplate(cd.tpl);
   if (cd.images.length !== tpl.n) return;
-  const collage = { tpl: cd.tpl, images: cd.images.map(i => ({ ...i })), bg: cd.bg };
+  const collage = { tpl: cd.tpl, images: cd.images.map(i => ({ ...i })), bg: cd.bg };  // not cd.sel
   let t = cd.id ? posts.data.texts.find(x => x.id === cd.id) : null;
   if (t) {
     t.collage = collage;

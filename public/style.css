@@ -892,3 +892,9 @@ img.thumb-failed { background: #2b3f3e; }
 .drag-ghost .frame { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 10px; }
 .drag-ghost .frame > :not(img):not(canvas) { display: none; }
 .drag-count { position: absolute; top: -2px; right: -2px; min-width: 24px; height: 24px; border-radius: 12px; background: var(--coral, #ff7a59); color: #fff; font-weight: 800; font-size: 13px; display: grid; place-items: center; padding: 0 6px; z-index: 2; }
+
+/* Collage dialog: size of the photo in its frame */
+.collage-size { display: flex; align-items: center; gap: 8px; }
+.collage-size input[type=range] { flex: 1; accent-color: var(--lagoon); }
+.collage-size button { padding: 4px 10px; font-size: 12px; }
+.collage-size button.on { background: var(--lagoon); color: #fff; border-color: var(--lagoon); }
