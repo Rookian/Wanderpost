@@ -86,7 +86,8 @@ A file that is in a release can't be picked again and its scenes can't change, s
 posted twice. Without a draft nothing can be picked; the bar offers **＋ New release**.
 
 A day's header counts its files and what is picked: e.g. "14 files · 3 picked → 5 posts" (a
-video with two scenes is one file and two posts).
+video with two scenes is one file and two posts). The day bars of the full screen strip say
+the same, and the bar on top counts the whole release ("12 posts from 9 files").
 
 **🗑** (or **Del**) deletes the file shown, after a question: it leaves the journey folder for
 the Windows Recycle Bin, where it can be restored; its scenes and its posts in the draft go

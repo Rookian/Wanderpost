@@ -10,6 +10,10 @@ test('day header: files picked and the posts they make', async ({ page, app }) =
   await page.keyboard.press('p');
   const monday = page.locator('#list .group').first();
   await expect(monday.locator('.count')).toContainText('2 picked → 2 posts');
+  // Also in full screen, on the day's bar of the strip.
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#filmstrip .fdaybar').first()).toContainText('2 picked → 2 posts');
+  await page.keyboard.press('Enter');
 
   // A video with two scenes: one file, two posts.
   await page.locator('#list .tile', { hasText: 'VID_' }).first().click();

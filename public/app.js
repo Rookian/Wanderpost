@@ -384,7 +384,10 @@ function renderPickBar() {
   if (!state.folder) return;
   if (hasDraft()) {
     const n = exportEntries().filter(isNew).length;
-    bar.append(el('span', {}, 'Picking for ', el('b', {}, draftTitle()), ` · ${n} post${n === 1 ? '' : 's'}`),
+    const released = releasedFiles();
+    const files = state.items.filter(it => fileStatus(it, released).state === 'picked').length;
+    bar.append(el('span', {}, 'Picking for ', el('b', {}, draftTitle()),
+      ` · ${n} post${n === 1 ? '' : 's'}${files ? ` from ${files} file${files === 1 ? '' : 's'}` : ''}`),
       el('span', { class: 'grow' }),
       el('button', { onclick: jumpToNewDays, title: 'Jump to the first day of this release (B)' }, 'Release start'),
       el('button', { onclick: jumpToLastPicked, title: 'Jump to the last file you picked for this release (L)' }, 'Last picked'),
@@ -1534,7 +1537,7 @@ function renderFilmstrip() {
     if (isHidden(it)) continue;
     const st = fileStatus(it, released).state;
     visible.push({ i, it, st });
-    sig += `${it.name}:${st}${it.loved ? 'h' : ''}${it.rotate || 0}${it.thumbT != null ? '@' + it.thumbT : ''}${Grade.gradeId(it.grade)}${cropKey(it.crop)}|`;
+    sig += `${it.name}:${st}${st === 'picked' ? pickedPosts(it) : ''}${it.loved ? 'h' : ''}${it.rotate || 0}${it.thumbT != null ? '@' + it.thumbT : ''}${Grade.gradeId(it.grade)}${cropKey(it.crop)}|`;
   }
   let opened = false;
   if (strip.dataset.sig !== sig || !strip.firstChild) {
@@ -1547,7 +1550,10 @@ function renderFilmstrip() {
       if (key !== day) {
         day = key;
         n++;
-        const count = visible.filter(x => groupKey(x.it) === key).length;
+        const ofDay = visible.filter(x => groupKey(x.it) === key);
+        const count = ofDay.length;
+        const picked = ofDay.filter(x => x.st === 'picked');
+        const nPosts = picked.reduce((sum, x) => sum + pickedPosts(x.it), 0);
         const label = key === 'unknown' ? 'Unknown date'
           : parseStamp(key).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
         row = el('div', { class: 'frow' });
@@ -1555,7 +1561,8 @@ function renderFilmstrip() {
           strip.append(el('div', { class: 'fstart', title: 'Everything to the left is in a release already' }, el('b', {}, draftTitle()), el('span', {}, 'starts here'), el('i', {}, '▶')));
         }
         strip.append(el('div', { class: 'fday', style: `--day:${DAY_COLORS[n % DAY_COLORS.length]}`, title: groupLabel(key) },
-          el('div', { class: 'fdaybar' }, el('span', {}, el('b', {}, label), ` · ${count} file${count === 1 ? '' : 's'}`)),
+          el('div', { class: 'fdaybar' }, el('span', {}, el('b', {}, label), ` · ${count} file${count === 1 ? '' : 's'}`,
+            picked.length ? ` · ${picked.length} picked → ${nPosts} post${nPosts === 1 ? '' : 's'}` : '')),
           row));
       }
       row.append(el('div', { class: `fthumb ${st}`, 'data-i': i, title: it.name, onclick: () => select(i) },
