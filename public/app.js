@@ -249,6 +249,13 @@ function fileStatus(it, released = releasedFiles()) {
   return { state: left ? 'leftout' : 'picked' };
 }
 
+// How many posts of the release a picked file makes: a photo one, a video one per scene
+// (scenes left out in Compose don't count).
+function pickedPosts(it) {
+  const keys = it.type === 'image' ? [imgKey(it.name)] : it.scenes.map(sc => sceneKey(it.name, sc));
+  return keys.filter(k => !(posts.data.media[k] || {}).removed).length;
+}
+
 // Why a file can't be picked or cut right now, or null if it can.
 function pickBlocked(it) {
   if (state.mode === 'favorites') return 'Picking and cutting happen inside a release: Releases → 1 · Pick.';
@@ -282,9 +289,11 @@ function renderList() {
   if (current() !== selBefore) queueMicrotask(renderViewer);
   const stats = {};
   for (const it of state.view) {
-    const s = stats[groupKey(it)] || (stats[groupKey(it)] = { count: 0, picked: 0, released: 0, sent: 0, leftout: 0 });
+    const s = stats[groupKey(it)] || (stats[groupKey(it)] = { count: 0, picked: 0, posts: 0, released: 0, sent: 0, leftout: 0 });
     s.count++;
-    s[fileStatus(it, released).state]++;
+    const st = fileStatus(it, released).state;
+    s[st]++;
+    if (st === 'picked') s.posts += pickedPosts(it);
   }
   let lastKey = null, grid = null;
   const start = state.lovedOnly ? null : newReleaseStart(released);
@@ -314,7 +323,7 @@ function renderList() {
 
 function renderGroupHeader(key, s, closed, ckey) {
   const facts = [`${s.count} file${s.count === 1 ? '' : 's'}`];
-  if (s.picked) facts.push(`${s.picked} picked`);
+  if (s.picked) facts.push(`${s.picked} picked → ${s.posts} post${s.posts === 1 ? '' : 's'}`);
   if (s.released) facts.push(`${s.released} in a release`);
   if (s.sent) facts.push(`${s.sent} sent`);
   return el('div', {
