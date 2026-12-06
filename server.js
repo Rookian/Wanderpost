@@ -18,7 +18,7 @@ const { logOnce, logUnlessMissing } = require('./lib/log');
 const { renameRetry, writeFileAtomic, writeJsonAtomic, withLock } = require('./lib/files');
 const { stamp, stampFromDate, localStampAt, parseIso6709, validGeo, dateFromName } = require('./lib/dates');
 const { MB_BYTES, DEFAULT_LIMITS, MIN_PIECE_SECONDS, TURN_FILTER, cleanSpeed, shortSideFor, videoBitrateK, videoPieces, statusVideoFilter, statusVideoArgs } = require('./lib/video');
-const { IS_WINDOWS, reveal, run, tool, pickFolderScript } = require('./lib/platform');
+const { IS_WINDOWS, reveal, run, tool, pickFolderScript, toTrash } = require('./lib/platform');
 // Tests replace WhatsApp Web with a fake (test/helpers/fake-publisher.js) that runs the
 // same posting loop; normal starts always use the real publisher.
 const publisher = require(process.env.WANDERPOST_FAKE_PUBLISHER ? path.resolve(process.env.WANDERPOST_FAKE_PUBLISHER) : './publisher');
@@ -2018,6 +2018,33 @@ const routes = {
     const file = fileInFolder(body.name, { mustExist: !!body.value });
     if (mediaType(body.name) !== 'image') throw Object.assign(new Error('Only images can be favorites'), { code: 400 });
     await setFavorite(currentFolder, path.basename(file), !!body.value);
+    return { ok: true };
+  },
+  // Deletes a photo or video from the journey folder: into the Recycle Bin, with its
+  // scenes file. Not a file of a release: those stay, so the releases stay complete.
+  'POST /api/delete-file': async body => {
+    const file = fileInFolder(body.name, { mustExist: true });
+    const name = path.basename(file);
+    for (const [i, r] of (await listReleases()).entries()) {
+      for (const p of r.parts) {
+        if (p.items.some(it => it.source === name || (it.sources || []).includes(name))) {
+          throw Object.assign(new Error(`${name} is in Release ${i + 1}; files of a release can't be deleted`), { code: 409 });
+        }
+      }
+    }
+    // Windows can't move a file that is still open (a video just played, a thumbnail
+    // being made): a few tries.
+    for (let i = 0; ; i++) {
+      try { await toTrash(file); break; } catch (err) {
+        if (i >= 3) throw Object.assign(new Error(`${name} could not be deleted (is it open in another program?)`), { code: 409 });
+        await new Promise(r => setTimeout(r, 500 * (i + 1)));
+      }
+    }
+    if (fs.existsSync(file + CUTS_SUFFIX)) await toTrash(file + CUTS_SUFFIX).catch(err => logOnce('scenes file not deleted', err));
+    // What the folder's lists still say about it.
+    const tidy = [() => setFavorite(currentFolder, name, false), () => setLoved(currentFolder, name, false)];
+    for (const t of tidy) await Promise.resolve().then(t).catch(err => logOnce('delete-file tidy', err));
+    console.log(`Deleted ${name} (Recycle Bin)`);
     return { ok: true };
   },
   'POST /api/love': async body => {

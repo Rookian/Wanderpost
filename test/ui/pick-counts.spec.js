@@ -17,3 +17,20 @@ test('day header: files picked and the posts they make', async ({ page, app }) =
   await seek(page, 2.5); await page.keyboard.press('i'); await seek(page, 3.5); await page.keyboard.press('o');
   await expect(page.locator('#list .group').nth(1).locator('.count')).toContainText('1 picked → 2 posts');
 });
+
+test('delete a file: after the question, it is gone from the journey', async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'New release' }).click();
+  const tiles = page.locator('#list .tile');
+  const before = await tiles.count();
+  let asked = '';
+  page.once('dialog', d => { asked = d.message(); d.dismiss(); });
+  await page.keyboard.press('Delete');
+  await expect.poll(() => asked).toContain('Recycle Bin');
+  await expect(tiles).toHaveCount(before, { timeout: 2000 });   // "Cancel" keeps it
+
+  page.once('dialog', d => d.accept());
+  await page.locator('#deleteBtn').click();
+  await expect(tiles).toHaveCount(before - 1);
+  await expect(page.locator('#toast')).toContainText('deleted');
+});

@@ -85,6 +85,13 @@ file stands: picked (yellow frame, **★** or **N scenes**), in **Release N** (d
 A file that is in a release can't be picked again and its scenes can't change, so nothing is
 posted twice. Without a draft nothing can be picked; the bar offers **＋ New release**.
 
+A day's header counts its files and what is picked: e.g. "14 files · 3 picked → 5 posts" (a
+video with two scenes is one file and two posts).
+
+**🗑** (or **Del**) deletes the file shown, after a question: it leaves the journey folder for
+the Windows Recycle Bin, where it can be restored; its scenes and its posts in the draft go
+with it. Files of a release and photos in a collage can't be deleted.
+
 Click a tile to see the file on the right; **Enter** or a double-click opens full screen,
 with zoom (mouse wheel or two fingers) and a strip of all files.
 
@@ -96,6 +103,7 @@ with zoom (mouse wheel or two fingers) and a strip of all files.
 | 0 | Reset the zoom |
 | P | Pick a photo or a whole video for the draft |
 | F | ♥ favorite |
+| Del | Delete the file (to the Recycle Bin, after a question) |
 | Space | Play / pause a video |
 | , / . | Video back / forward 2 s (with Shift: 10 s) |
 | I / O | Scene start / scene end |

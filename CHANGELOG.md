@@ -4,6 +4,14 @@ User-visible changes, newest first. Wanderpost is used from the repository, so c
 listed by date rather than by version number. The project started in October 2026 as
 "MediaPicker"; the history before 1 November 2026 is in the first commit.
 
+## 2026-12-06
+
+### Added
+- **Delete files** in Pick (🗑 or **Del**, after a question): to the Windows Recycle Bin,
+  with the video's scenes and the file's posts in the draft. Files of a release and photos
+  in a collage are kept.
+- A day's header in Pick says how many posts its picked files make.
+
 ## 2026-12-01
 
 ### Changed

@@ -1325,6 +1325,47 @@ async function setThumbFrame(reset) {
   }
 }
 
+// ---------- deleting a file (🗑, Del) ----------
+// Why the file shown can't be deleted, or null.
+function deleteBlocked(it) {
+  const st = fileStatus(it);
+  if (st.state === 'sent' || st.state === 'released') return `${it.name} is in Release ${st.no}. Files of a release can't be deleted.`;
+  const inCollage = (posts.data.texts || []).some(t => t.collage && (t.collage.images || []).some(i => i.name === it.name));
+  if (inCollage) return `${it.name} is in a collage. Take it out of the collage first.`;
+  return null;
+}
+
+async function deleteCurrent() {
+  const it = current();
+  if (!it || state.cropping) return;
+  const blocked = deleteBlocked(it);
+  if (blocked) { toast(blocked); return; }
+  const n = fileStatus(it).state === 'picked' ? pickedPosts(it) : 0;
+  const what = it.type === 'video' ? 'video' : 'photo';
+  if (!confirm(`Delete the ${what} ${it.name}?\n\n` +
+    'It is removed from the journey folder and goes to the Windows Recycle Bin, where you can still restore it.' +
+    (n ? `\n\nIt is picked for ${draftTitle()}: ${n === 1 ? 'its post goes' : `its ${n} posts go`} too.` : '') +
+    (it.type === 'video' && it.scenes.length ? '\n\nIts scenes go with it.' : ''))) return;
+  // The browser lets go of the file first (Windows can't move a file that is open).
+  const v = video();
+  if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+  try {
+    await api('/api/delete-file', { name: it.name });
+  } catch (err) {
+    toast('Could not delete: ' + err.message);
+    renderViewer();
+    return;
+  }
+  const at = state.sel;
+  state.items = state.items.filter(x => x !== it);
+  buildView();
+  state.sel = Math.min(at, state.view.length - 1);
+  if (typeof buildEntries === 'function') buildEntries();
+  renderList();
+  renderViewer();
+  toast(`🗑 ${it.name} deleted (in the Recycle Bin)`);
+}
+
 // ---------- favorites (♥, F): kept apart from picking for a release (P) ----------
 
 async function toggleLoved() {
@@ -1381,6 +1422,10 @@ function renderStageTools() {
   pick.hidden = it.type !== 'image';
   pick.textContent = it.favorite ? '★ Picked' : '☆ Pick';
   pick.classList.toggle('on', !!it.favorite);
+  const del = $('#deleteBtn');
+  const why = deleteBlocked(it);
+  del.disabled = !!why;
+  del.title = why || 'Delete this file (Del): it goes to the Recycle Bin';
   $('#focusBtn').title = state.focus ? 'Leave full screen (Esc / Enter)' : 'Full screen (Enter) · Esc to leave';
   $('#focusBtn').textContent = state.focus ? '✕' : '⛶';
   $('#focusName').textContent = `${it.name} · ${state.sel + 1} of ${state.view.length}`;
@@ -1990,6 +2035,7 @@ function onKey(e) {
     case 'b': case 'B': if (state.mode === 'pick') jumpToNewDays(); break;
     case 'l': case 'L': if (state.mode === 'pick') jumpToLastPicked(); break;
     case 'f': case 'F': toggleLoved(); break;
+    case 'Delete': deleteCurrent(); break;
     case 'p': case 'P': toggleFavorite(); break; // pick for the release
     case 'i': case 'I': markIn(); break;
     case 'o': case 'O': markOut(); break;
@@ -2054,11 +2100,12 @@ function init() {
   $('#rotLeft').addEventListener('click', () => rotateCurrent(-1));
   $('#rotRight').addEventListener('click', () => rotateCurrent(1));
   $('#pickBtn').addEventListener('click', toggleFavorite);
+  $('#deleteBtn').addEventListener('click', deleteCurrent);
   $('#focusBtn').addEventListener('click', () => toggleFocus());
   $('#navPrev').addEventListener('click', () => select(step(state.sel, -1)));
   $('#navNext').addEventListener('click', () => select(step(state.sel, 1)));
   // Buttons hand the keyboard back to the page, so I / O / Space work right after a click.
-  for (const id of ['cropBtn', 'cropTurn', 'cropReset', 'cropCancel', 'cropApply', 'gradeBtn', 'gradeUw', 'gradeAuto', 'gradeCopy', 'gradePaste', 'gradeReset', 'jumpStartBtn', 'jumpLastBtn', 'rotLeft', 'rotRight', 'identifyBtn', 'loveBtn', 'pickBtn', 'focusBtn', 'navPrev', 'navNext']) {
+  for (const id of ['cropBtn', 'cropTurn', 'cropReset', 'cropCancel', 'cropApply', 'gradeBtn', 'gradeUw', 'gradeAuto', 'gradeCopy', 'gradePaste', 'gradeReset', 'jumpStartBtn', 'jumpLastBtn', 'rotLeft', 'rotRight', 'identifyBtn', 'loveBtn', 'pickBtn', 'deleteBtn', 'focusBtn', 'navPrev', 'navNext']) {
     const b = $('#' + id);
     b.addEventListener('pointerup', () => setTimeout(() => b.blur(), 0));
   }
