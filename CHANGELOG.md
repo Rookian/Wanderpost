@@ -10,6 +10,9 @@ listed by date rather than by version number. The project started in October 202
 - **Delete files** in Pick (🗑 or **Del**, after a question): to the Windows Recycle Bin,
   with the video's scenes and the file's posts in the draft. Files of a release and photos
   in a collage are kept.
+- **No more accidental moves:** posts (and scenes on the timeline) only move after the mouse
+  button was held a moment or the mouse clearly moved; every move in Compose can be undone
+  (**Undo** in the message, **Ctrl+Z**).
 - **Captions in full screen:** for a picked photo, the scene at a video's playhead, and
   text posts opened from Compose.
 - A cut scene can be dragged along the video's timeline to shift it, its length kept.

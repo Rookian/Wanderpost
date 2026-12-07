@@ -915,3 +915,11 @@ img.thumb-failed { background: #2b3f3e; }
 .fcaption textarea:focus { outline: none; border-color: var(--lagoon); background: rgba(255, 255, 255, .16); }
 .fcaption textarea[readonly] { opacity: .7; }
 #viewer-dlg .fcaption { position: fixed; }
+
+/* A message with a button (Undo) */
+#toast.has-act.show { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
+#toast .toast-act { background: transparent; color: #7fe3dc; border: 1px solid rgba(127, 227, 220, .5); padding: 3px 12px; font-weight: 700; }
+#toast .toast-act:hover { background: rgba(127, 227, 220, .15); }
+
+/* Compose: a card held long enough to be dragged */
+.card.lift .frame { transform: scale(1.04); box-shadow: 0 12px 26px rgba(12, 53, 50, .35); transition: transform .12s, box-shadow .12s; }

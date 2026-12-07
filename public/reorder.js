@@ -9,6 +9,10 @@
 // - Ctrl-click (Cmd on a Mac) adds posts to a selection, Shift-click selects a range;
 //   dragging one of the selected posts moves them all, in their order.
 // - Esc while dragging puts everything back; Esc otherwise clears the selection.
+// - Against moving a post by accident: a card only lifts after the button was held a
+//   moment (it grows a little when ready) or the mouse clearly moved; a quick click,
+//   even a shaky one, only selects. Every move can be undone (the message's Undo, or
+//   Ctrl+Z).
 //
 // Pointer events instead of the browser's own drag and drop: that can't move the other
 // cards while dragging and scrolls only slowly.
@@ -19,7 +23,9 @@ const reorder = {
   justDragged: false,
 };
 
-const DRAG_START_PX = 6;
+const DRAG_HOLD_MS = 250;    // held this long, a small move lifts the card ...
+const DRAG_HOLD_PX = 4;
+const DRAG_START_PX = 15;    // ... otherwise only a clear move
 const EDGE_PX = 80;          // auto-scroll zone at the top and bottom of the list
 const EDGE_SPEED_MAX = 28;   // pixels per frame, right at the edge
 
@@ -77,7 +83,10 @@ function addDragHandlers(card, e) {
   for (const img of card.querySelectorAll('img')) img.draggable = false;
   card.addEventListener('pointerdown', ev => {
     if (ev.button !== 0 || ev.target.closest('button, a, input, textarea, select')) return;
-    reorder.drag = { pending: true, key: e.key, card, x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId };
+    const d = { pending: true, key: e.key, card, x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId, at: performance.now() };
+    // Held long enough: the card shows it can be moved now.
+    d.holdTimer = setTimeout(() => { if (reorder.drag === d && d.pending) card.classList.add('lift'); }, DRAG_HOLD_MS);
+    reorder.drag = d;
   });
 }
 
@@ -86,7 +95,9 @@ window.addEventListener('pointermove', ev => {
   if (!d || ev.pointerId !== d.pointerId) return;
   d.px = ev.clientX; d.py = ev.clientY;
   if (d.pending) {
-    if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < DRAG_START_PX) return;
+    const dist = Math.hypot(ev.clientX - d.x, ev.clientY - d.y);
+    const held = performance.now() - d.at >= DRAG_HOLD_MS;
+    if (dist < (held ? DRAG_HOLD_PX : DRAG_START_PX)) return;
     startDrag(d);
   }
   moveGhost(d);
@@ -99,10 +110,20 @@ window.addEventListener('pointermove', ev => {
 window.addEventListener('pointerup', ev => {
   const d = reorder.drag;
   if (!d || ev.pointerId !== d.pointerId) return;
-  if (d.pending) { reorder.drag = null; return; }
+  if (d.pending) { dropPending(d); return; }
   endDrag(true);
 });
-window.addEventListener('pointercancel', () => { if (reorder.drag) endDrag(false); });
+window.addEventListener('pointercancel', () => {
+  const d = reorder.drag;
+  if (!d) return;
+  if (d.pending) dropPending(d); else endDrag(false);
+});
+
+function dropPending(d) {
+  clearTimeout(d.holdTimer);
+  d.card.classList.remove('lift');
+  reorder.drag = null;
+}
 window.addEventListener('blur', () => { if (reorder.drag && !reorder.drag.pending) endDrag(false); });
 window.addEventListener('keydown', ev => {
   if (ev.key !== 'Escape') return;
@@ -116,6 +137,8 @@ window.addEventListener('click', ev => {
 
 function startDrag(d) {
   d.pending = false;
+  clearTimeout(d.holdTimer);
+  d.card.classList.remove('lift');
   const g = $('#gallery');
   const keys = reorder.multi.has(d.key) ? draftCardKeys().filter(k => reorder.multi.has(k)) : [d.key];
   d.keys = keys;
@@ -269,26 +292,68 @@ function endDrag(drop) {
   for (const c of d.gallery.querySelectorAll('.drag-hidden')) c.classList.remove('drag-hidden');
   reorder.justDragged = true;
   setTimeout(() => { reorder.justDragged = false; }, 0);
-  if (target) {
-    movePosts(d.keys, target, after);
+  if (target && movePosts(d.keys, target, after)) {
     selectEntry(d.key);
+    toastMoved(d.keys);
   }
   markMulti();
 }
 
 // Moves posts (in their order) in front of or behind another one, in one step.
+// true when the order changed.
 function movePosts(keys, targetKey, after) {
-  if (keys.includes(targetKey)) return;
+  if (keys.includes(targetKey)) return false;
   const order = posts.entries.map(e => e.key);
   const moving = order.filter(k => keys.includes(k));
   const rest = order.filter(k => !keys.includes(k));
   const t = rest.indexOf(targetKey);
-  if (t < 0 || !moving.length) return;
+  if (t < 0 || !moving.length) return false;
   rest.splice(after ? t + 1 : t, 0, ...moving);
-  if (rest.every((k, i) => k === order[i])) return;
+  if (rest.every((k, i) => k === order[i])) return false;
+  rememberOrder();
   posts.data.order = rest;
   buildEntries();
   renderGallery();
   renderEditor();
   savePosts();
+  return true;
 }
+
+// ---------- undo ----------
+// The order before each move (by drag or Shift + arrow), the last 30.
+const orderHistory = [];
+
+function rememberOrder() {
+  const o = posts.data.order;
+  orderHistory.push(Array.isArray(o) ? o.slice() : null);
+  if (orderHistory.length > 30) orderHistory.shift();
+}
+
+function undoOrder() {
+  if (!orderHistory.length) { toast('Nothing to undo'); return; }
+  const o = orderHistory.pop();
+  if (o) posts.data.order = o; else delete posts.data.order;
+  buildEntries();
+  renderGallery();
+  renderEditor();
+  savePosts();
+  toast('Move undone');
+}
+
+function toastMoved(keys) {
+  const n = keys.length;
+  const first = posts.entries.find(e => e.key === keys[0]);
+  const no = first ? galleryNumber(first) : null;
+  toast(n > 1 ? `Moved ${n} posts` : `Moved post${no ? ' ' + no : ''}`, { label: 'Undo', run: undoOrder });
+}
+
+// Ctrl+Z in Compose (not while typing).
+window.addEventListener('keydown', ev => {
+  if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.altKey || ev.key.toLowerCase() !== 'z') return;
+  if (!inPostsView() || document.querySelector('dialog[open]')) return;
+  const tag = ev.target.tagName;
+  if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || ev.target.isContentEditable) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  undoOrder();
+}, true);

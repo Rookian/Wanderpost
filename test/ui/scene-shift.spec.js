@@ -20,6 +20,7 @@ test('drag a scene along the timeline', async ({ page, app }) => {
   // 2 s to the right (the test video is 6 s long).
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await page.mouse.down();
+  await page.waitForTimeout(300);
   await page.mouse.move(b.x + b.width / 2 + tl.width * 2 / 6, b.y + b.height / 2, { steps: 10 });
   await page.mouse.up();
   await expect.poll(() => scenes(app.trip)[0].start).toBeGreaterThan(2.8);
@@ -32,6 +33,7 @@ test('drag a scene along the timeline', async ({ page, app }) => {
   const b2 = await seg.boundingBox();
   await page.mouse.move(b2.x + b2.width / 2, b2.y + b2.height / 2);
   await page.mouse.down();
+  await page.waitForTimeout(300);
   await page.mouse.move(tl.x + tl.width + 200, b2.y + b2.height / 2, { steps: 10 });
   await page.mouse.up();
   await expect.poll(() => scenes(app.trip)[0].end).toBeGreaterThan(5.8);

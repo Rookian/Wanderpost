@@ -10,6 +10,7 @@ async function drag(page, from, to, { at = 'center' } = {}) {
   const a = await from.boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 3);
   await page.mouse.down();
+  await page.waitForTimeout(300);   // held a moment: the card can be dragged now
   await page.mouse.move(a.x + a.width / 2 + 10, a.y + a.height / 3 + 10, { steps: 3 });
   await expect(page.locator('#gallery.reordering')).toBeVisible();   // small cards while dragging
   // Twice: the cards make room on the way, so the target may have moved.
@@ -63,6 +64,7 @@ test('drag posts to a new place, one or several at once', async ({ page, app }) 
     const box = await card(a).boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
     await page.mouse.down();
+    await page.waitForTimeout(300);
     await page.mouse.move(box.x - 200, box.y, { steps: 5 });
     await page.keyboard.press('Escape');
     await page.mouse.up();
@@ -98,4 +100,41 @@ test('posts dragged out of time order get a section without a date', async ({ pa
   await drag(page, card(tue), card(c), { at: 'right' });
   await expect.poll(() => order(page)).toEqual([a, b, c, tue]);
   await expect.poll(heads).toHaveLength(2);
+});
+
+test('against moving by accident: a shaky click only selects, and every move can be undone', async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'New release' }).click();
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('p');
+    await page.keyboard.press('ArrowDown');
+  }
+  await page.locator('#tabArrange').click();
+  const card = k => page.locator(`#gallery .gsec-new .card[data-key="${k}"]`);
+  const start = await order(page);
+  const [a, b, c] = start;
+
+  // A quick click that slips 12 px: no drag, the post is only selected.
+  const box = await card(c).boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 12, box.y + box.height / 2, { steps: 2 });
+  await page.mouse.up();
+  await expect(page.locator('#gallery.reordering')).toHaveCount(0);
+  await expect(card(c)).toHaveClass(/\bsel\b/);
+  expect(await order(page)).toEqual(start);
+
+  // A real move: the message offers Undo.
+  await drag(page, card(c), card(a), { at: 'left' });
+  await expect.poll(() => order(page)).toEqual([c, a, b]);
+  await expect(page.locator('#toast')).toContainText('Moved post');
+  await page.locator('#toast .toast-act').click();
+  await expect.poll(() => order(page)).toEqual(start);
+
+  // Ctrl+Z, also after Shift + arrow.
+  await card(a).click();
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => order(page)).toEqual([b, a, c]);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => order(page)).toEqual(start);
 });

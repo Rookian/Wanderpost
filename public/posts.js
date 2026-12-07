@@ -298,6 +298,7 @@ function movePost(key, targetKey, after) {
   const t = keys.indexOf(targetKey);
   if (t < 0) return;
   keys.splice(after ? t + 1 : t, 0, key);
+  rememberOrder();
   posts.data.order = keys;
   buildEntries();
   renderGallery();

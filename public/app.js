@@ -106,15 +106,25 @@ async function api(url, body) {
 }
 
 let toastTimer;
-function toast(msg) {
+// A short message at the bottom; with an action (e.g. { label: 'Undo', run }) it has a
+// button and stays a little longer.
+function toast(msg, action = null) {
   const t = $('#toast');
   // Above an open dialog too: those are drawn over everything else on the page.
   const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
   if (t.parentElement !== host) host.append(t);
-  t.textContent = msg;
+  t.replaceChildren(msg);
+  if (action) {
+    t.append(el('button', { class: 'toast-act', onclick: ev => {
+      ev.stopPropagation();
+      t.classList.remove('show');
+      action.run();
+    } }, action.label));
+  }
+  t.classList.toggle('has-act', !!action);
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => t.classList.remove('show'), action ? 6000 : 2200);
 }
 
 function el(tag, props = {}, ...children) {
@@ -1692,13 +1702,15 @@ function startSceneShift(e, i) {
   const sc0 = it.scenes[i], len = sc0.end - sc0.start;
   const lo = i > 0 ? it.scenes[i - 1].end : 0;
   const hi = (i < it.scenes.length - 1 ? it.scenes[i + 1].start : dur) - len;
-  const x0 = e.clientX;
+  const x0 = e.clientX, t0 = performance.now();
   let cur = { ...sc0 }, moving = false;
   const why = pickBlocked(it);
   seg.setPointerCapture(e.pointerId);
   const move = ev => {
     if (!moving) {
-      if (Math.abs(ev.clientX - x0) < 4) return;
+      // Like posts in Compose: held a moment, or moved clearly (not by a shaky click).
+      const held = performance.now() - t0 >= DRAG_HOLD_MS;
+      if (Math.abs(ev.clientX - x0) < (held ? DRAG_HOLD_PX : DRAG_START_PX)) return;
       if (why) { toast(why); return; }
       moving = true;
       v.pause();

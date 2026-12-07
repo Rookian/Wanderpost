@@ -159,7 +159,10 @@ Click a post to edit it on the right.
   when you get near its top or bottom edge. Dropped on a day's header, the post goes to the
   start of that day; **Esc** while dragging puts it back. To move several posts at once,
   select them with **Ctrl-click** (or **Shift-click** for a range) and drag one of them;
-  **Esc** clears the selection. **Shift + ← / →** moves the post shown by one place. New
+  **Esc** clears the selection. **Shift + ← / →** moves the post shown by one place.
+  So that nothing moves by accident, a card only lifts after you hold the mouse button a
+  moment (it grows a little) or move clearly; a quick click only selects. Every move can be
+  undone: **Undo** in the message, or **Ctrl+Z**. New
   picks slot in by time.
 - **☆ Unpick** (or **U**): the photo or scene leaves the release altogether, as if it had never
   been picked (a scene's start and end are forgotten, after a question). **✕ Remove post**
