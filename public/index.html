@@ -92,6 +92,9 @@
         <button id="navPrev" class="stagenav prev" title="Previous file (↑ or ←)">‹</button>
         <button id="navNext" class="stagenav next" title="Next file (↓ or →)">›</button>
         <button id="zoomInfo" hidden title="Back to the whole picture (0)"></button>
+        <!-- Full screen: the WhatsApp caption of the post shown (a picked photo, or the scene at the playhead). -->
+        <label id="focusCaption" class="focus-only fcaption" hidden><span></span>
+          <textarea rows="2" placeholder="WhatsApp caption …"></textarea></label>
         <div id="stageTools">
           <span id="focusName" class="focus-only"></span>
           <button id="jumpStartBtn" class="focus-only jump" title="Jump to the first day of this release (B)">⇤ Release start</button>
@@ -452,6 +455,8 @@
       <button id="viewerClose" title="Close (Esc)">✕</button>
     </div>
     <div id="viewerStage"></div>
+    <label id="viewerCaption" class="fcaption" hidden><span>Caption</span>
+      <textarea rows="2" placeholder="WhatsApp caption …"></textarea></label>
     <button id="viewerZoomInfo" hidden title="Back to the whole picture (0)"></button>
   </dialog>
 

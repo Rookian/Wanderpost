@@ -95,6 +95,9 @@ with it. Files of a release and photos in a collage can't be deleted.
 
 Click a tile to see the file on the right; **Enter** or a double-click opens full screen,
 with zoom (mouse wheel or two fingers) and a strip of all files.
+In full screen, a picked photo shows its **WhatsApp caption** at the bottom, ready to type;
+for a video, the caption of the scene the playhead is in (between scenes there is none). It is
+the same caption as in Compose; a double-click on a post in Compose opens it the same way.
 
 | Key | Action |
 |---|---|

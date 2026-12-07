@@ -903,3 +903,15 @@ img.thumb-failed { background: #2b3f3e; }
 /* Compose: a section of posts moved out of time order (no date) */
 .gday.moved { color: #9a3d1f; }
 .gday.moved::before { content: '⇅'; font-size: 12px; letter-spacing: 0; }
+
+/* Full screen: the caption of the post shown, over the bottom of the picture */
+.fcaption { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 6;
+  width: min(640px, calc(100% - 120px)); display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 10px;
+  border-radius: 14px; background: rgba(7, 28, 27, .72); backdrop-filter: blur(6px); color: #e7f1ef; }
+.fcaption[hidden] { display: none; }
+.fcaption > span { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; opacity: .75; }
+.fcaption textarea { width: 100%; resize: vertical; min-height: 44px; max-height: 30vh; background: rgba(255, 255, 255, .1);
+  color: #fff; border: 1px solid rgba(255, 255, 255, .25); border-radius: 10px; padding: 6px 10px; font: inherit; }
+.fcaption textarea:focus { outline: none; border-color: var(--lagoon); background: rgba(255, 255, 255, .16); }
+.fcaption textarea[readonly] { opacity: .7; }
+#viewer-dlg .fcaption { position: fixed; }

@@ -1137,6 +1137,68 @@ function partFiles(row) {
   return null;
 }
 
+// ---------- captions in full screen ----------
+// The post a file in full screen stands for: a picked photo, or the scene of a video the
+// playhead is in. null: no post (not picked, or between scenes).
+function focusEntry() {
+  const it = current();
+  if (!state.focus || !it) return null;
+  let key = null;
+  if (it.type === 'image') key = imgKey(it.name);
+  else {
+    const v = video();
+    const t = v ? v.currentTime : 0;
+    const sc = it.scenes.find(x => t >= x.start - 0.05 && t <= x.end + 0.05);
+    if (sc) key = sceneKey(it.name, sc);
+  }
+  return (key && posts.entries.find(e => e.key === key && !e.removed)) || null;
+}
+
+// The caption box over the picture: shown for a post, read-only once it is sent.
+function renderCaptionBox(box, e, label) {
+  const ta = box.querySelector('textarea');
+  if (!e) { box.hidden = true; box.dataset.key = ''; return; }
+  const sent = postStatus(e.key).state === 'sent';
+  box.hidden = false;
+  box.querySelector('span').textContent = label + (sent ? ' · sent, can\'t be changed' : '');
+  ta.readOnly = sent;
+  if (box.dataset.key !== e.key || document.activeElement !== ta) ta.value = postView(e).caption || '';
+  box.dataset.key = e.key;
+}
+
+function renderFocusCaption() {
+  const box = $('#focusCaption');
+  if (!box) return;
+  const e = focusEntry();
+  const n = e ? galleryNumber(e) : null;
+  renderCaptionBox(box, e, e ? `Caption${n ? ` · post ${n}` : ''}${e.type === 'video' ? ` · scene ${e.sceneNo}` : ''}` : '');
+}
+
+// The number a post has in Compose (01, 02, …), or null.
+function galleryNumber(e) {
+  const list = visibleEntries().filter(x => isNew(x) === isNew(e) && !x.removed);
+  const i = list.findIndex(x => x.key === e.key);
+  return i >= 0 ? String(i + 1).padStart(2, '0') : null;
+}
+
+function initFullscreenCaptions() {
+  for (const id of ['#focusCaption', '#viewerCaption']) {
+    const box = $(id), ta = box.querySelector('textarea');
+    ta.addEventListener('input', () => {
+      const e = posts.entries.find(x => x.key === box.dataset.key);
+      if (e) editEntry(e, { caption: ta.value });
+    });
+    // Keys typed here are text, not shortcuts; Esc leaves the box.
+    ta.addEventListener('keydown', ev => {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') { ev.preventDefault(); ta.blur(); }
+    });
+    // Clicks on the box don't reach the picture (real size / close).
+    box.addEventListener('click', ev => ev.stopPropagation());
+    box.addEventListener('pointerdown', ev => ev.stopPropagation());
+  }
+}
+
 async function viewPost(e) {
   // Compose: the files of the release being made (not removed ones); Releases: the
   // files of the part this post is in.
@@ -1152,6 +1214,7 @@ async function viewPost(e) {
   canvas.height = SH;
   renderPost(canvas, v, null, 1, false);
   openViewer({ title: v.intro ? 'Day intro' : v.mapsum ? 'Map summary' : v.collage ? 'Collage' : 'Text post', type: 'canvas', canvas });
+  renderCaptionBox($('#viewerCaption'), e, 'Caption');
 }
 
 // Dragging cards to reorder them: see reorder.js.
@@ -1310,11 +1373,14 @@ function lockEditor(e) {
 }
 
 function editPost(fields) {
-  const e = curEntry();
+  editEntry(curEntry(), fields);
+}
+
+function editEntry(e, fields) {
   if (!e) return;
   if (postStatus(e.key).state === 'sent') { toast('Already sent; it can\'t be changed any more'); return; }
   Object.assign(cfgFor(e), fields);
-  renderEditor();
+  if (e === curEntry()) renderEditor();
   // In a release: the part's "changed" count may change too.
   if (postStatus(e.key).state === 'prepared') renderGallery({ reveal: false });
   else refreshCard(e);
@@ -3310,6 +3376,7 @@ function initPosts() {
   });
   $('#pRemove').addEventListener('click', toggleRemoved);
   $('#pUnpick').addEventListener('click', unpickEntry);
+  initFullscreenCaptions();
   $('#pCollageEdit').addEventListener('click', () => { const e = curEntry(); if (e && e.cfg.collage) openCollage(e); });
   initCollage();
   $('#pEarlier').addEventListener('click', () => stepPost(-1));

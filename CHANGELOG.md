@@ -10,6 +10,8 @@ listed by date rather than by version number. The project started in October 202
 - **Delete files** in Pick (🗑 or **Del**, after a question): to the Windows Recycle Bin,
   with the video's scenes and the file's posts in the draft. Files of a release and photos
   in a collage are kept.
+- **Captions in full screen:** for a picked photo, the scene at a video's playhead, and
+  text posts opened from Compose.
 - A cut scene can be dragged along the video's timeline to shift it, its length kept.
 - **☆ Unpick** (**U**) in Compose: a photo or scene leaves the release altogether.
 - A day's header in Pick and its bar in full screen say how many posts its picked files

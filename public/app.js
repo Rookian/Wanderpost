@@ -455,7 +455,7 @@ function picksChanged() {
   renderList();
   $('#list').scrollTop = scroll;
   renderStageTools();
-  if (state.focus) renderFilmstrip();
+  if (state.focus) { renderFilmstrip(); renderFocusCaption(); }
 }
 
 // ---------- viewer ----------
@@ -525,6 +525,7 @@ function renderViewer() {
     renderScenes();
   }
   renderInfo();
+  if (typeof renderFocusCaption === 'function') renderFocusCaption();
 }
 
 function renderInfo() {
@@ -1485,6 +1486,7 @@ function toggleFocus(on = !state.focus) {
   }
   renderStageTools();
   if (on) renderFilmstrip(); else { $('#filmstrip').replaceChildren(); delete $('#filmstrip').dataset.sig; }
+  renderFocusCaption();
   if (!on) scrollSelIntoView();
   // Opened from Compose or Releases: back there, as it was.
   if (!on && state.mode === 'browse') {
@@ -1621,6 +1623,7 @@ function updateTimeline() {
   }
   $('#timeInfo').textContent = `${fmtTime(v.currentTime)} / ${fmtTime(dur)}`;
   syncSpeedTarget();
+  if (state.focus) renderFocusCaption();  // the scene at the playhead
 }
 
 // A scene's length for the timeline: "4.5 s", or "1:32" from a minute on.
@@ -2029,6 +2032,7 @@ function toggleViewerFit() {
 }
 
 function closeViewer() {
+  $('#viewerCaption').hidden = true;
   const v = $('#viewerStage video');
   if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
   $('#viewerStage').replaceChildren();
@@ -2054,7 +2058,7 @@ function viewItem(it, start = 0) {
 function onKey(e) {
   if (!inPickView() || document.querySelector('dialog[open]')) return;
   const tag = e.target.tagName;
-  if (tag === 'SELECT' || (tag === 'INPUT' && e.target.type !== 'checkbox')) return;
+  if (tag === 'SELECT' || tag === 'TEXTAREA' || (tag === 'INPUT' && e.target.type !== 'checkbox')) return;
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   // While cropping: Enter keeps it, Esc leaves; other keys wait.
   if (state.cropping) {
@@ -2185,7 +2189,7 @@ function init() {
   $('#viewer-dlg').addEventListener('click', e => { if (e.target.id === 'viewerStage' || e.target.id === 'viewer-dlg') closeViewer(); });
   // Closed with Esc: tidy up the same way as the ✕ button (video, zoom, full screen).
   $('#viewer-dlg').addEventListener('close', closeViewer);
-  $('#viewer-dlg').addEventListener('keydown', e => { if (e.key === '0' && viewerZoom) viewerZoom.reset(); });
+  $('#viewer-dlg').addEventListener('keydown', e => { if (e.key === '0' && e.target.tagName !== 'TEXTAREA' && viewerZoom) viewerZoom.reset(); });
   // Save the very last selection too when the tab is closed right after a key press.
   window.addEventListener('pagehide', () => {
     if (!viewTimer) return;
