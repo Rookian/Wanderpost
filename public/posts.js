@@ -1235,6 +1235,7 @@ function renderEditor() {
   if (isIntro) renderIntroInfo(e);
   $('#geoField').hidden = isText;
   $('#speciesField').hidden = isText;
+  $('#pUnpick').hidden = e.kind !== 'media';
   $('#pRemove').textContent = isCollage ? '🗑 Split up collage' : isMapsum ? '🗑 Delete map summary' : e.type === 'text' ? '🗑 Delete text post' : e.removed ? '↩ Restore post' : '✕ Remove post';
   const info = [];
   if (e.type === 'video') {
@@ -1303,7 +1304,7 @@ function lockEditor(e) {
   const sent = st.state === 'sent', released = st.state !== 'new';
   for (const c of $('#postFields').querySelectorAll('textarea, input, button')) {
     if (c.id === 'pCopyCaption' || c.closest('#pRelease')) continue;
-    c.disabled = sent || (released && ['pEarlier', 'pLater', 'pRemove'].includes(c.id));
+    c.disabled = sent || (released && ['pEarlier', 'pLater', 'pRemove', 'pUnpick'].includes(c.id));
   }
   $('#postFields').classList.toggle('locked', sent);
 }
@@ -1318,6 +1319,41 @@ function editPost(fields) {
   if (postStatus(e.key).state === 'prepared') renderGallery({ reveal: false });
   else refreshCard(e);
   savePosts();
+}
+
+// Unpick (U): the post leaves the release altogether, as if its photo or scene had
+// never been picked in Pick (unlike "Remove post", which keeps it as "Left out").
+async function unpickEntry() {
+  const e = curEntry();
+  if (!e || e.kind !== 'media') return;
+  if (!isNew(e)) { toast('This post is in a release already'); return; }
+  const it = e.item;
+  if ((posts.data.texts || []).some(t => t.collage && (t.collage.images || []).some(i => i.name === it.name))) {
+    toast(`${it.name} is in a collage. Take it out of the collage first.`);
+    return;
+  }
+  if (e.type === 'video' && !confirm(`Unpick scene ${e.sceneNo} of ${it.name}?\n\nIts start and end are forgotten; the video stays in the folder and can be picked again in 1 · Pick.`)) return;
+  const list = visibleEntries();
+  const i = list.findIndex(x => x.key === e.key);
+  const next = list[i + 1] || list[i - 1];
+  posts.selKey = next ? next.key : null;
+  if (e.type === 'image') {
+    it.favorite = false;
+    picksChanged();
+    try {
+      await api('/api/favorite', { name: it.name, value: false });
+    } catch (err) {
+      it.favorite = true;
+      posts.selKey = e.key;
+      picksChanged();
+      toast('Could not unpick: ' + err.message);
+      return;
+    }
+  } else {
+    await saveScenes(it, it.scenes.filter(sc => sceneKey(it.name, sc) !== e.key));
+  }
+  renderEditor();
+  toast(`${it.name}${e.type === 'video' ? ` · scene ${e.sceneNo}` : ''} unpicked`);
 }
 
 function toggleRemoved() {
@@ -3244,6 +3280,7 @@ function onPostsKey(e) {
     case 'ArrowLeft': case 'ArrowUp': if (e.shiftKey) stepPost(-1); else stepEntry(-1); break;
     case ' ': togglePostPlay(); break;
     case 'Delete': toggleRemoved(); break;
+    case 'u': case 'U': unpickEntry(); break;
     default: handled = false;
   }
   if (handled) {
@@ -3272,6 +3309,7 @@ function initPosts() {
     try { await navigator.clipboard.writeText(text); toast('Caption copied'); } catch { toast('Could not copy'); }
   });
   $('#pRemove').addEventListener('click', toggleRemoved);
+  $('#pUnpick').addEventListener('click', unpickEntry);
   $('#pCollageEdit').addEventListener('click', () => { const e = curEntry(); if (e && e.cfg.collage) openCollage(e); });
   initCollage();
   $('#pEarlier').addEventListener('click', () => stepPost(-1));

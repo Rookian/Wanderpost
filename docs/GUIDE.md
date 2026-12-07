@@ -157,6 +157,9 @@ Click a post to edit it on the right.
   select them with **Ctrl-click** (or **Shift-click** for a range) and drag one of them;
   **Esc** clears the selection. **Shift + ← / →** moves the post shown by one place. New
   picks slot in by time.
+- **☆ Unpick** (or **U**): the photo or scene leaves the release altogether, as if it had never
+  been picked (a scene's start and end are forgotten, after a question). **✕ Remove post**
+  (**Del**) instead keeps it as "Left out", so it can be restored.
 - **Out of time order:** posts can be grouped by topic instead of time (e.g. all hotel
   pictures together). Posts you move away from their day get a section **Out of time
   order** without a date, right where you put them; only their numbers count. When you

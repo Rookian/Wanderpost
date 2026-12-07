@@ -10,6 +10,7 @@ listed by date rather than by version number. The project started in October 202
 - **Delete files** in Pick (🗑 or **Del**, after a question): to the Windows Recycle Bin,
   with the video's scenes and the file's posts in the draft. Files of a release and photos
   in a collage are kept.
+- **☆ Unpick** (**U**) in Compose: a photo or scene leaves the release altogether.
 - A day's header in Pick and its bar in full screen say how many posts its picked files
   make; the bar on top counts the files of the whole release.
 
