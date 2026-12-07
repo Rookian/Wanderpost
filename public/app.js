@@ -1676,6 +1676,57 @@ function startSceneResize(e, i, side) {
   h.addEventListener('pointercancel', up);
 }
 
+// Dragging a scene by its middle shifts it along the video, its length kept: not past
+// its neighbours or the video's ends. A click without moving jumps there as before.
+function startSceneShift(e, i) {
+  if (e.button !== 0) return;
+  e.stopPropagation(); // not a scrub of the timeline
+  e.preventDefault();
+  const it = current(), v = video();
+  if (!it || !v || !v.duration) return;
+  const seg = e.currentTarget;
+  const r = $('#timeline').getBoundingClientRect(), dur = v.duration;
+  const sc0 = it.scenes[i], len = sc0.end - sc0.start;
+  const lo = i > 0 ? it.scenes[i - 1].end : 0;
+  const hi = (i < it.scenes.length - 1 ? it.scenes[i + 1].start : dur) - len;
+  const x0 = e.clientX;
+  let cur = { ...sc0 }, moving = false;
+  const why = pickBlocked(it);
+  seg.setPointerCapture(e.pointerId);
+  const move = ev => {
+    if (!moving) {
+      if (Math.abs(ev.clientX - x0) < 4) return;
+      if (why) { toast(why); return; }
+      moving = true;
+      v.pause();
+      seg.classList.add('shifting');
+    }
+    const dt = ((ev.clientX - x0) / r.width) * dur;
+    const start = Math.round(Math.max(lo, Math.min(hi, sc0.start + dt)) * 100) / 100;
+    cur = { ...sc0, start, end: Math.round((start + len) * 100) / 100 };
+    seg.style.left = `${(cur.start / dur) * 100}%`;
+    seg.querySelector('span').textContent = sceneBarLabel(cur);
+    seek(cur.start);
+  };
+  const up = async ev => {
+    seg.removeEventListener('pointermove', move);
+    seg.removeEventListener('pointerup', up);
+    seg.removeEventListener('pointercancel', up);
+    seg.classList.remove('shifting');
+    if (!moving) {
+      if (ev.type === 'pointerup') seek(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * dur);
+      return;
+    }
+    if (cur.start === sc0.start) return;
+    // The post made from this scene keeps its caption, place in the order and texts.
+    movePostKey(sceneKey(it.name, sc0), sceneKey(it.name, cur));
+    await saveScenes(it, it.scenes.map((s, j) => (j === i ? cur : s)));
+  };
+  seg.addEventListener('pointermove', move);
+  seg.addEventListener('pointerup', up);
+  seg.addEventListener('pointercancel', up);
+}
+
 function renderScenes() {
   const it = current();
   if (!it || it.type !== 'video') return;
@@ -1688,10 +1739,13 @@ function renderScenes() {
   it.scenes.forEach((sc, i) => {
     const sp = sc.speed || 1;
     if (dur) {
-      segs.append(el('div', {
-        class: 'seg' + (sp < 1 ? ' slow' : ''), title: `Scene ${i + 1}` + (sp < 1 ? ` · ${speedLabel(sp)} slow motion` : ''),
+      const seg = el('div', {
+        class: 'seg' + (sp < 1 ? ' slow' : ''),
+        title: `Scene ${i + 1}` + (sp < 1 ? ` · ${speedLabel(sp)} slow motion` : '') + '\nDrag to shift the scene, its edges to change start or end',
         style: `left:${(sc.start / dur) * 100}%;width:${((sc.end - sc.start) / dur) * 100}%`,
-      }, sceneHandle(i, 'l'), el('span', {}, sceneBarLabel(sc)), sceneHandle(i, 'r')));
+      }, sceneHandle(i, 'l'), el('span', {}, sceneBarLabel(sc)), sceneHandle(i, 'r'));
+      seg.addEventListener('pointerdown', ev => startSceneShift(ev, i));
+      segs.append(seg);
     }
     const len = (sc.end - sc.start) / sp; // length in the release
     const speedSel = el('select', { class: 'scspeed', title: 'Speed of this scene in the release (slow motion)', onclick: e => e.stopPropagation() },

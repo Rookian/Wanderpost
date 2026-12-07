@@ -119,7 +119,8 @@ with zoom (mouse wheel or two fingers) and a strip of all files.
 | C | Collapse the current day and go to the next |
 | Esc | Cancel a started scene; again: leave full screen |
 
-Scenes show on the video's timeline with their length; drag a scene's ends to adjust it.
+Scenes show on the video's timeline with their length; drag a scene's ends to adjust it, or
+the scene itself to shift it along the video (its length stays; not past its neighbours).
 Turning, cropping and colours never change your original files: they are applied when the
 release files are made. A video the browser can't play gets a small preview copy; releases
 are still made from the original.
