@@ -46,6 +46,7 @@ test('the day choice counts split videos like the button does', async ({ page, a
   await expect(page.locator('#postsGo')).toBeEnabled();
   // As if the video check found the video needs 3 posts to stay sharp.
   await page.evaluate(() => {
+    /* global exportList, videoPieces, pieceKey, updatePostsExportInfo -- the page's own functions */
     const v = exportList().find(e => e.type === 'video');
     videoPieces.set(pieceKey(v), 3);
     updatePostsExportInfo();
