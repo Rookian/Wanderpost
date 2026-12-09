@@ -98,7 +98,7 @@ tests (see the CHANGELOG).
 | TD-25 | A development instance shared the real WhatsApp profile | `whatsapp-profile/` lives next to the settings (`WANDERPOST_HOME`), which is created at start |
 | TD-26 | Caches grew forever; metadata re-read on every restart | The temp cache is cleaned (30 days, 5 GB); video metadata is kept on disk |
 | TD-27 | Small robustness gaps | JSON `null` bodies, `dryRun` limits, `find-place` in the request queue, `video-pieces` without a folder, a second start opens the running app, stricter release file names (no control characters, no dot or space at the end) |
-| TD-29 | Deleting a file (Recycle Bin) was tested on Linux only | The delete test runs in the Windows CI job too, where the file really goes to the Recycle Bin |
+| TD-29 | Deleting a file had a Linux-only stand-in and a Windows-only test case | The Recycle Bin is mocked in the tests (`WANDERPOST_FAKE_TRASH`), like WhatsApp; the same test everywhere |
 | — | An update with a new package broke the app (second review) | `tools/check-deps.js`: `Start.bat` and the self-update install what is missing first |
 | — | New grade ids made graded posts in unsent releases look changed (second review) | Older ids still count as the same grade; crop keys compared with a tolerance |
 | — | No automated tests | Unit, API and UI tests, CI on GitHub Actions |

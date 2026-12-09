@@ -1,6 +1,7 @@
 'use strict';
-// Deleting a file of the journey: it goes to the trash (the Recycle Bin on Windows) with
-// its scenes; files of a release and names outside the folder are refused.
+// Deleting a file of the journey: it goes to the Recycle Bin (here a folder standing in
+// for it, app.trash) with its scenes; files of a release and names outside the folder are
+// refused.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -10,7 +11,6 @@ const { startServer } = require('../helpers/server');
 test('deleting files', async t => {
   const app = await startServer({ journey: true });
   t.after(() => app.stop());
-  const trash = path.join(app.trip, '.wanderpost-trash');
   const names = async () => (await app.api('GET', '/api/items')).data.items.map(i => i.name);
 
   await t.test('a photo goes to the trash, with its marks', async () => {
@@ -19,8 +19,7 @@ test('deleting files', async t => {
     const r = await app.api('POST', '/api/delete-file', { name });
     assert.equal(r.status, 200);
     assert.ok(!fs.existsSync(path.join(app.trip, name)));
-    // On Windows (the CI job) it goes to the real Recycle Bin, elsewhere to a folder.
-    if (process.platform !== 'win32') assert.ok(fs.readdirSync(trash).some(f => f.endsWith(name)), 'kept in the trash, not gone for good');
+    assert.ok(fs.readdirSync(app.trash).some(f => f.endsWith(name)), 'in the Recycle Bin, not gone for good');
     assert.ok(!(await names()).includes(name));
     assert.equal((await app.api('POST', '/api/delete-file', { name })).status, 404, 'twice: not there any more');
   });
@@ -32,6 +31,7 @@ test('deleting files', async t => {
     assert.equal((await app.api('POST', '/api/delete-file', { name })).status, 200);
     assert.ok(!fs.existsSync(path.join(app.trip, name)));
     assert.ok(!fs.existsSync(path.join(app.trip, name + '.cuts.json')));
+    assert.ok(fs.readdirSync(app.trash).some(f => f.endsWith(name + '.cuts.json')), 'the scenes went along');
   });
 
   await t.test('a file of a release stays', async () => {

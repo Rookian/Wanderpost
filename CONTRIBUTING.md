@@ -64,6 +64,9 @@ How the tests are built ([ADR-0011](docs/adr/0011-testing-strategy.md)):
   makes a post fail before Send, after Send, as a refused file or a closed window;
   `app.whatsapp.posted()` lists what "went out", `app.whatsapp.plan()` changes the behaviour
   while a test runs.
+- **The Recycle Bin** is replaced by a folder (`WANDERPOST_FAKE_TRASH`, `app.trash`): deleted
+  files land there. Outside systems like these are mocked; the tests are the same on every
+  operating system, with no special cases for Windows or Linux.
 - **`test/ui/fixtures.js`** gives each UI test an `app` (that server, with the journey "Test
   Trip") and a `page` with the day map (a fixed picture), place names and spelling (empty
   answers) simulated. The test fails if the page throws an error. Use

@@ -22,6 +22,8 @@ Maps and LanguageTool can't be used in tests.
   behaviour a test controls (fail before or after Send, close the window, refuse a file). So
   the server's whole publish path runs in API and UI tests. The loop itself is also
   unit-tested with an in-memory driver.
+- **The Windows Recycle Bin** is replaced by a folder (`WANDERPOST_FAKE_TRASH`). Outside
+  systems are mocked, so the same tests run unchanged on every operating system.
 - **UI tests** with Playwright Test in Google Chrome (Chromium lacks H.264) against the same
   kind of server. Maps, place names and spelling are replaced in the browser (`page.route`)
   by a fixed picture and empty answers.

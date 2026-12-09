@@ -38,6 +38,7 @@ async function startServer(opts = {}) {
   const postedLog = path.join(base, 'whatsapp-posted.log');
   fs.writeFileSync(planFile, JSON.stringify({ login: 'ready', delayMs: 50, fail: {}, ...(opts.whatsapp || {}) }));
   const port = await freePort();
+  const trash = path.join(home, 'trash');
   let proc, log = '';
   // Starts the server process (again, for restart()) and waits until it listens.
   async function launch() {
@@ -47,6 +48,7 @@ async function startServer(opts = {}) {
       env: {
         ...process.env, WANDERPOST_HOME: home, WANDERPOST_PORT: String(port), TZ: opts.tz || 'Asia/Makassar',
         WANDERPOST_FAKE_PUBLISHER: path.join(__dirname, 'fake-publisher.js'), WANDERPOST_FAKE_PLAN: planFile, WANDERPOST_FAKE_LOG: postedLog,
+        WANDERPOST_FAKE_TRASH: trash,   // the Recycle Bin
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -108,7 +110,7 @@ async function startServer(opts = {}) {
     posted: () => (fs.existsSync(postedLog) ? fs.readFileSync(postedLog, 'utf8').split('\n').filter(Boolean) : []),
   };
 
-  return { url, port, home, trip, journey, api, stop, restart, exited, whatsapp, log: () => log };
+  return { url, port, home, trip, trash, journey, api, stop, restart, exited, whatsapp, log: () => log };
 }
 
 module.exports = { startServer, ROOT, FIXTURE_TRIP };
