@@ -32,3 +32,27 @@ test('publish only the first day; the second stays in the draft', async ({ page,
   await page.locator('#tabReleases').click();
   await expect(page.locator('.draft-card')).toContainText('2 posts');
 });
+
+test('the day choice counts split videos like the button does', async ({ page, app }) => {
+  const { seek } = require('./fixtures');
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'New release' }).click();
+  await page.locator('#list .tile:has-text("IMG_20260309_081200.jpg")').click();
+  await page.keyboard.press('p');
+  await page.locator('#list .tile:has-text("VID_20260310_152000.mp4")').click();
+  await seek(page, 0.5); await page.keyboard.press('i'); await seek(page, 3.5); await page.keyboard.press('o');
+  await page.locator('#tabArrange').click();
+  await page.locator('#gallery .gsec-new button', { hasText: 'Review & publish' }).click();
+  await expect(page.locator('#postsGo')).toBeEnabled();
+  // As if the video check found the video needs 3 posts to stay sharp.
+  await page.evaluate(() => {
+    const v = exportList().find(e => e.type === 'video');
+    videoPieces.set(pieceKey(v), 3);
+    updatePostsExportInfo();
+  });
+  const go = await page.locator('#postsGo').textContent();
+  const all = await page.locator('#postsDays option').last().textContent();
+  const n = go.match(/(\d+) posts/)[1];
+  expect(all).toContain(`${n} posts`);
+  await expect(page.locator('#postsExportSummary')).toContainText(`${n} posts go`);
+});

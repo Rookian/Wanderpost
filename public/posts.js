@@ -2293,11 +2293,12 @@ function openPostsExport() {
   publishUntil = days.length > PUBLISH_DAYS_DEFAULT ? days[PUBLISH_DAYS_DEFAULT - 1] : null;
   renderPublishDays();
   updatePostsExportInfo();
-  // Which videos need more posts to stay sharp takes a moment to measure.
-  if (releaseList().some(e => e.type === 'video')) {
+  // Which videos need more posts to stay sharp takes a moment to measure; all days'
+  // videos, so the day choice counts the posts of every option right.
+  if (exportList().some(e => e.type === 'video')) {
     videoCheckRunning = true;
     updatePostsExportInfo();
-    checkVideoPieces(releaseList()).finally(() => {
+    checkVideoPieces(exportList()).finally(() => {
       videoCheckRunning = false;
       if ($('#postsDlg').open && !$('#postsSetup').hidden) updatePostsExportInfo();
     });
@@ -2375,6 +2376,9 @@ function showPostFromReview(key) {
 }
 
 function updatePostsExportInfo() {
+  // The day choice counts the same way, also once the video check has split videos for
+  // sharpness, or the split is switched on or off.
+  renderPublishDays();
   const L = posts.limits;
   const list = releaseList();
   const items = releaseItems(list);

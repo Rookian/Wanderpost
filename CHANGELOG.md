@@ -4,6 +4,12 @@ User-visible changes, newest first. Wanderpost is used from the repository, so c
 listed by date rather than by version number. The project started in October 2026 as
 "MediaPicker"; the history before 1 November 2026 is in the first commit.
 
+## 2026-12-09
+
+### Fixed
+- Review & publish: the day choice counted the posts before videos were split for
+  sharpness (e.g. "48 posts" while 50 were published); it now counts like the button.
+
 ## 2026-12-06
 
 ### Added
