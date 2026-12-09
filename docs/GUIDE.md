@@ -185,9 +185,12 @@ Everything is saved as you type.
 
 - **Publish up to:** the first two days of the draft are chosen by default; pick another day
   or **all days**. Later days stay in the draft for the next release.
-  The draft's card in Releases then lists the releases made from it step by step, each with
-  its days, number of posts and when it was sent, and what is still to publish; a click on
-  one shows that release below.
+  The release is then published in **steps**, lettered: e.g. **13A** (the first days),
+  **13B** (the next day), and the rest still in the draft is **13C**. The draft's card lists
+  the steps so far with their days, posts and when they were sent (or how many of them, if a
+  step went out only in part); a click on one shows it below. In the list of releases one line
+  sums up the release over its steps. A release published in one go keeps its plain number,
+  and the next new draft gets the next number.
 - **The posts in order,** as thumbnails, with their number.
 - **Checks** with a **Show** link to the post: posts without caption, videos that will be
   split, day intros added automatically (a release that starts in the middle of a day begins

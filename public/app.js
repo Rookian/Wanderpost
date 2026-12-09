@@ -231,13 +231,13 @@ function buildView() {
 // File name -> { no, sent } of the latest release with a file made from it.
 function releasedFiles() {
   const map = new Map();
-  posts.releases.forEach((r, i) => {
+  posts.releases.forEach(r => {
     for (const p of r.parts) {
       for (const x of p.items) {
         // A collage counts for each of its photos.
         for (const source of x.source ? [x.source] : x.sources || []) {
           const m = map.get(source) || { no: 0, all: 0, sent: 0 };
-          m.no = i + 1;
+          m.no = releaseTitle(r.release);
           m.all++;
           if (x.sentAt) m.sent++;
           map.set(source, m);

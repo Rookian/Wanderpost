@@ -12,8 +12,10 @@ listed by date rather than by version number. The project started in October 202
 - Tests: the Recycle Bin is mocked like WhatsApp, so the delete test is the same on every system.
 
 ### Changed
-- A draft published in steps lists its releases on its card: days, posts, when sent, and
-  what is still to publish.
+- **A release is one draft, published in lettered steps** (ADR-0014): what showed as
+  Releases 13, 14 and 15 is now Release 13 with steps 13A, 13B and 13C (the draft). The draft's
+  card lists the steps (days, posts, when or how much was sent); the list of releases has one
+  line per release over its steps.
 - CONTRIBUTING: every bug fix comes with a test that fails without the fix.
 - A test for the thumbnails' loading shimmer.
 

@@ -82,16 +82,72 @@ function nowStamp() {
 }
 
 const shortDate = s => parseStamp(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-// Releases are numbered in the order they were made: "1", "2", … (the folder names
-// keep their date, "2026-10-26 release 1").
+// A release is one draft, from its start until everything is published. A draft can be
+// published in steps (up to a day at a time); each step makes a folder of its own
+// ("2026-12-09 release 1"), and the steps are lettered: 13A, 13B, … with the rest still
+// in the draft as the next letter. Releases are numbered in the order they were started.
+// Which draft a step came from is kept in _posts.json (releaseDraft: folder → the
+// draft's start); steps made before that was kept count by their time (draftReleases).
+const draftOf = r => {
+  const map = posts.data.releaseDraft || {};
+  if (map[r.release]) return map[r.release];
+  const d = posts.data.draft;
+  return d && d.created && r.created && r.created >= d.created ? d.created : null;
+};
+
+// The releases as groups of steps, in order: [{ key, no, steps: [release, …] }].
+let groupsMemo = null;
+function releaseGroups() {
+  const sig = [posts.releases, posts.releases.length, JSON.stringify(posts.data.releaseDraft || {}), (posts.data.draft || {}).created];
+  if (groupsMemo && groupsMemo.sig.every((x, i) => x === sig[i])) return groupsMemo.groups;
+  const groups = [], byKey = new Map();
+  for (const r of posts.releases) {
+    const key = draftOf(r) || `folder:${r.release}`;
+    let g = byKey.get(key);
+    if (!g) { g = { key, no: groups.length + 1, steps: [] }; groups.push(g); byKey.set(key, g); }
+    g.steps.push(r);
+  }
+  groupsMemo = { sig, groups };
+  return groups;
+}
+
+// Steps of the draft made before releaseDraft was kept: remembered now, so they stay
+// together after the draft is finished.
+function linkDraftSteps() {
+  const d = posts.data.draft;
+  if (!d || !d.created) return;
+  const map = posts.data.releaseDraft || {};
+  const missing = draftReleases().filter(r => !map[r.release]);
+  if (!missing.length) return;
+  posts.data.releaseDraft = { ...map, ...Object.fromEntries(missing.map(r => [r.release, d.created])) };
+  savePosts();
+}
+
+const stepLetter = i => String.fromCharCode(65 + (i % 26)).repeat(1 + Math.floor(i / 26));
+const draftGroup = () => {
+  const d = posts.data.draft;
+  return d && d.created ? releaseGroups().find(g => g.key === d.created) || null : null;
+};
+
+// "12", or "13A" for a step of a release published in steps.
 function releaseTitle(name) {
-  const i = posts.releases.findIndex(r => r.release === name);
-  return i >= 0 ? String(i + 1) : `${shortDate(name.slice(0, 10))} #${name.split(' ').pop()}`;
+  for (const g of releaseGroups()) {
+    const i = g.steps.findIndex(r => r.release === name);
+    if (i < 0) continue;
+    const stepped = g.steps.length > 1 || (hasDraft() && g.key === posts.data.draft.created);
+    return stepped ? `${g.no}${stepLetter(i)}` : String(g.no);
+  }
+  return `${shortDate(name.slice(0, 10))} #${name.split(' ').pop()}`;
 }
 // The draft: the one release being put together, before its files are made. Its
 // posts are the posts in no release yet; "Create release" turns them into one.
 const hasDraft = () => !!posts.data.draft;
-const draftTitle = () => `Release ${posts.releases.length + 1}`;
+// "Release 15", or "Release 13C" when steps of it went out already.
+function draftLabel() {
+  const g = draftGroup();
+  return g ? `${g.no}${stepLetter(g.steps.length)}` : String(releaseGroups().length + 1);
+}
+const draftTitle = () => `Release ${draftLabel()}`;
 
 // state: "new" (not prepared yet), "prepared" (in a release, not
 // sent) or "sent". A post can have several files in a release (long videos are
@@ -731,7 +787,23 @@ function renderGallery({ reveal = true } = {}) {
       el('span', { class: 'grow' }, 'The video scenes you sent, in original quality, e.g. for your Google Drive.'),
       el('button', { onclick: openOriginalsExport, title: 'Cut the sent scenes from the originals, without quality loss, into a folder' }, ic('folder'), 'Export sent scenes …')));
   }
+  // A release published in steps: one line over its steps, with its days and what of
+  // it went out (a step may be sent only in part).
+  const stepHead = new Map();
+  for (const gr of releaseGroups()) {
+    const open = hasDraft() && gr.key === posts.data.draft.created;
+    if (gr.steps.length < 2 && !open) continue;
+    const all = gr.steps.flatMap(r => r.parts.flatMap(p => p.items));
+    const sent = all.filter(i => i.sentAt).length;
+    const left = open ? exportList().filter(isNew).length : 0;
+    stepHead.set(gr.steps[gr.steps.length - 1], el('div', { class: 'gnote rel-line steps-line' },
+      el('b', {}, `Release ${gr.no}`),
+      ` · ${dayRange(all)} · ${plural(gr.steps.length, 'step')} · `,
+      sent === all.length ? `${plural(all.length, 'post')}, all sent` : `${sent} of ${plural(all.length, 'post')} sent`,
+      left ? ` · ${draftLabel()}: ${plural(left, 'post')} still to publish (draft)` : ''));
+  }
   for (const r of [...posts.releases].reverse()) {
+    if (stepHead.has(r)) g.append(stepHead.get(r));
     // A release in several parts: one line with its whole date range above them.
     if (r.parts.length > 1) {
       const all = r.parts.flatMap(p => p.items);
@@ -818,7 +890,7 @@ function draftSteps(done, list, days) {
     el('span', {}, list.length ? plural(list.length, 'post') : 'nothing left'),
     el('span', { class: 'muted' }, list.length ? 'still to publish' : '')));
   return el('div', { class: 'draft-done' },
-    el('div', { class: 'steps-head' }, `Published in steps: ${done.length + 1} releases from this draft`),
+    el('div', { class: 'steps-head' }, `${draftTitle().replace(/[A-Z]+$/, '')} in steps`),
     el('ol', { class: 'steps' }, ...rows));
 }
 
@@ -835,7 +907,7 @@ function releasedSummary() {
   const open = (made.photos - sent.photos) + (made.videos - sent.videos);
   return el('div', { class: 'released-sum' },
     el('div', { class: 'big' }, el('b', {}, (sent.photos + sent.videos).toLocaleString()), ' photos and videos sent'),
-    el('span', { class: 'muted' }, `${plural(sent.photos, 'photo')}, ${plural(sent.videos, 'video')} · in ${plural(posts.releases.length, 'release')}` +
+    el('span', { class: 'muted' }, `${plural(sent.photos, 'photo')}, ${plural(sent.videos, 'video')} · in ${plural(releaseGroups().length, 'release')}` +
       (open ? ` · ${open} more not sent yet` : '')));
 }
 
@@ -1005,7 +1077,7 @@ function partSection(r, p) {
   return gallerySection(`part:${r.release}|${p.part}`, !allSent, allSent ? 'gsec-sent' : 'gsec-ready', title, [
     sentChip(sent, p.items.length),
     el('span', { class: 'days' }, dayRange(p.items)),
-    fromDraft ? el('span', { class: 'chip draftrest', title: `The later days of the same draft are not published yet: ${dayRangeOf(exportList())}` }, `↪ rest in ${draftTitle()} (draft)`) : null,
+    fromDraft ? el('span', { class: 'chip draftrest', title: `The later days of the same draft are not published yet: ${dayRangeOf(exportList())}` }, `↪ ${draftLabel()} still to publish`) : null,
     el('span', { class: 'muted', title: `Files ${range}` }, plural(p.items.length, 'post') + (allSent ? ` · sent ${shortDate(lastSent(p.items))}` : '')),
     changed ? el('span', { class: 'chip changed', title: 'Changed after the release was made; updated in the release when you publish' }, `✎ ${changed} changed`) : null,
     el('span', { class: 'grow' }),
@@ -2251,6 +2323,7 @@ async function loadReleases() {
     const r = await api('/api/releases');
     posts.releases = r.releases;
     posts.limits = r.limits;
+    linkDraftSteps();
   } catch (err) {
     toast('Could not read releases: ' + err.message);
   }
@@ -2769,6 +2842,10 @@ async function runPostsExport() {
     }
   }
   await loadReleases();
+  // Which release (draft) this step belongs to.
+  if (!errors.length && posts.data.draft && posts.data.draft.created) {
+    posts.data.releaseDraft = { ...(posts.data.releaseDraft || {}), [release]: posts.data.draft.created };
+  }
   const title = `Release ${releaseTitle(release)}`;
   if (errors.length) {
     // Nothing became a release (see above): the draft stays as it was.

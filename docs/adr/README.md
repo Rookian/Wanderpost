@@ -20,5 +20,6 @@ November 2026, and kept up to date from now on. Format: [template.md](template.m
 | [0011](0011-testing-strategy.md) | Tests: node:test for unit and API, Playwright for the UI, WhatsApp simulated | Accepted |
 | [0012](0012-protecting-the-local-api.md) | Protecting the local API: own host, own page, JSON only | Accepted |
 | [0013](0013-video-times-in-the-time-zone-of-the-place.md) | Video times in the time zone of the place | Accepted |
+| [0014](0014-a-release-is-a-draft-published-in-steps.md) | A release is a draft, published in lettered steps (13A, 13B, …) | Accepted |
 
 New decision: copy the template, take the next number, add it to this table.
