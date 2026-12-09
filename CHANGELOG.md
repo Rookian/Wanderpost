@@ -9,6 +9,11 @@ listed by date rather than by version number. The project started in October 202
 ### Fixed
 - Review & publish: the day choice counted the posts before videos were split for
   sharpness (e.g. "48 posts" while 50 were published); it now counts like the button.
+- The delete test expected a trash folder on Windows too, where files go to the Recycle Bin.
+
+### Changed
+- CONTRIBUTING: every bug fix comes with a test that fails without the fix.
+- A test for the thumbnails' loading shimmer.
 
 ## 2026-12-06
 

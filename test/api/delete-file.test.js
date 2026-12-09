@@ -19,7 +19,8 @@ test('deleting files', async t => {
     const r = await app.api('POST', '/api/delete-file', { name });
     assert.equal(r.status, 200);
     assert.ok(!fs.existsSync(path.join(app.trip, name)));
-    assert.ok(fs.readdirSync(trash).some(f => f.endsWith(name)), 'kept in the trash, not gone for good');
+    // On Windows (the CI job) it goes to the real Recycle Bin, elsewhere to a folder.
+    if (process.platform !== 'win32') assert.ok(fs.readdirSync(trash).some(f => f.endsWith(name)), 'kept in the trash, not gone for good');
     assert.ok(!(await names()).includes(name));
     assert.equal((await app.api('POST', '/api/delete-file', { name })).status, 404, 'twice: not there any more');
   });

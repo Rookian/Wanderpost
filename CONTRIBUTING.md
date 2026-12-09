@@ -50,8 +50,8 @@ npm run test:ui:report   # open the last UI test report
 | Layer | Where | What it covers |
 |---|---|---|
 | Unit | `test/unit/` | Dates and time zones, positions, crops, video sizing and splitting, ffmpeg arguments, text splitting, colour grading, the page's rules (`rules.js`), the posting loop (retries, "uncertain", long texts) |
-| API | `test/api/` | Journeys, media and marks, who may call the server, path safety, saves that must not lose data, thumbnails, making a release, video reuse, publishing end to end with a fake WhatsApp, `tools/shrink-part.js` |
-| UI | `test/ui/` | Start animation, journeys, pick view keys, the main flow from pick to publish, publishing up to a day, marking a release as sent |
+| API | `test/api/` | Journeys, media and marks, deleting files, who may call the server, path safety, saves that must not lose data, thumbnails, making a release, video reuse, publishing end to end with a fake WhatsApp, `tools/shrink-part.js` |
+| UI | `test/ui/` | Start animation, journeys, pick view keys and counts, deleting files, the main flow from pick to publish, publishing up to a day, marking a release as sent, reordering (drag, several at once, out of time order, undo), unpicking, map summaries, collage photo size, shifting scenes, captions in full screen, loading thumbnails |
 
 How the tests are built ([ADR-0011](docs/adr/0011-testing-strategy.md)):
 
@@ -72,6 +72,12 @@ How the tests are built ([ADR-0011](docs/adr/0011-testing-strategy.md)):
 - Tests that need ffmpeg skip themselves when it is missing.
 - The UI tests run in Google Chrome (`channel: 'chrome'`), because Playwright's Chromium can't
   play H.264 videos. A Chrome somewhere else: `CHROME_PATH=/path/to/chrome`.
+
+**Every bug fix comes with a test that fails without the fix.** Write the test first, see
+it fail for the reason of the bug, then fix the code and see it pass. If a bug truly can't be
+tested automatically (e.g. it only shows in the real WhatsApp Web or only on Windows), say so
+in the commit message and add it to [docs/TECH-DEBT.md](docs/TECH-DEBT.md) with what would
+make it testable. New features come with tests as well.
 
 Writing a test:
 
