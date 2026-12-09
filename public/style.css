@@ -938,3 +938,4 @@ img.thumb-failed { background: #2b3f3e; }
 .draft-done .step.now .dot { background: #fff; border: 2px dashed var(--lagoon); }
 .draft-done .step.now b { color: var(--lagoon); }
 .draft-done .step b { font-size: 13px; font-weight: 700; }
+.draft-done .step .dot .icon { width: 12px; height: 12px; color: #fff; margin: 0; stroke-width: 3; }

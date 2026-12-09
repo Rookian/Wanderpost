@@ -805,7 +805,7 @@ function draftSteps(done, list, days) {
         const sec = document.querySelector(`#gallery [data-release="${CSS.escape(r.release)}"]`);
         if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
       } },
-    el('span', { class: 'dot' }, state === 'sent' ? '✓' : ''),
+    el('span', { class: 'dot' }, state === 'sent' ? ic('check') : null),
     el('b', {}, `Release ${releaseTitle(r.release)}`),
     el('span', {}, dayRange(items) || '–'),
     el('span', {}, plural(items.length, 'post')),
