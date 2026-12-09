@@ -743,7 +743,11 @@ function renderGallery({ reveal = true } = {}) {
       g.append(el('div', { class: 'gnote warnline' }, `Release ${releaseTitle(r.release)}: only ${r.parts.length} of ${r.partsTotal} parts are complete (the export was interrupted).`));
     }
     const group = r.parts.length > 1 ? el('div', { class: 'rel-group' }) : g;
-    for (const p of r.parts) group.append(partSection(r, p));
+    for (const p of r.parts) {
+      const sec = partSection(r, p);
+      sec.dataset.release = r.release;
+      group.append(sec);
+    }
     if (group !== g) g.append(group);
   }
   if (!posts.releases.length && !hasDraft()) g.append(el('div', { class: 'gempty' }, 'No releases yet.'));
@@ -769,13 +773,7 @@ function draftCard() {
   const days = dayRangeOf(list);
   // Days of this draft that are out already (published up to a day).
   const done = draftReleases();
-  const doneItems = done.flatMap(r => r.parts.flatMap(p => p.items));
-  const doneSent = doneItems.filter(i => i.sentAt).length;
-  const doneLine = done.length ? el('div', { class: 'draft-done' },
-    ic('check'),
-    el('span', {}, `Partly published: ${dayRange(doneItems)} went out as ${releaseNames(done)}` +
-      (doneSent === doneItems.length ? '' : ` (${doneSent} of ${doneItems.length} sent so far)`) +
-      `. ${list.length ? `Still to publish: ${days || `${list.length} posts`}.` : 'Nothing left to publish.'}`)) : null;
+  const doneLine = done.length ? draftSteps(done, list, days) : null;
   return el('div', { class: 'draft-card' + (done.length ? ' partly' : '') },
     ic('leaf'),
     el('b', {}, draftTitle()),
@@ -787,6 +785,41 @@ function draftCard() {
     el('button', { class: 'primary', disabled: list.length ? null : '', onclick: openPostsExport, title: 'A last look, then everything goes to your WhatsApp Status' }, ic('send'), 'Review & publish'),
     el('button', { class: 'quiet', onclick: deleteDraft, title: 'Unpick everything in this draft' }, ic('trash'), 'Delete draft'),
     doneLine);
+}
+
+// A draft published in steps (up to a day at a time): each release made from it with its
+// days, posts and when it went out, then what is still to publish. A click on a release
+// shows it below.
+function draftSteps(done, list, days) {
+  const fmt = iso => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  const rows = done.map(r => {
+    const items = r.parts.flatMap(p => p.items);
+    const sent = items.filter(i => i.sentAt);
+    const last = sent.map(i => i.sentAt).sort().pop();
+    const state = !items.length ? 'empty' : sent.length === items.length ? 'sent' : sent.length ? 'partly' : 'ready';
+    const when = state === 'sent' ? `sent ${fmt(last)}`
+      : state === 'partly' ? `${sent.length} of ${items.length} sent`
+      : 'made, not sent yet';
+    return el('li', { class: 'step ' + state, title: 'Show this release below',
+      onclick: () => {
+        const sec = document.querySelector(`#gallery [data-release="${CSS.escape(r.release)}"]`);
+        if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } },
+    el('span', { class: 'dot' }, state === 'sent' ? '✓' : ''),
+    el('b', {}, `Release ${releaseTitle(r.release)}`),
+    el('span', {}, dayRange(items) || '–'),
+    el('span', {}, plural(items.length, 'post')),
+    el('span', { class: 'muted' }, when));
+  });
+  rows.push(el('li', { class: 'step now' },
+    el('span', { class: 'dot' }),
+    el('b', {}, draftTitle()),
+    el('span', {}, days || '–'),
+    el('span', {}, list.length ? plural(list.length, 'post') : 'nothing left'),
+    el('span', { class: 'muted' }, list.length ? 'still to publish' : '')));
+  return el('div', { class: 'draft-done' },
+    el('div', { class: 'steps-head' }, `Published in steps: ${done.length + 1} releases from this draft`),
+    el('ol', { class: 'steps' }, ...rows));
 }
 
 // What files of releases hold: photos (also those in a collage), videos (a scene split
@@ -814,12 +847,6 @@ function draftReleases() {
   if (!d || !d.created) return [];
   return posts.releases.filter(r => r.created && r.created >= d.created);
 }
-
-// "Release 10" or "Releases 10 and 11", with their numbers as shown in Releases.
-const releaseNames = list => {
-  const nos = list.map(r => posts.releases.indexOf(r) + 1);
-  return nos.length === 1 ? `Release ${nos[0]}` : `Releases ${nos.slice(0, -1).join(', ')} and ${nos[nos.length - 1]}`;
-};
 
 // "Sat 24 Oct – Mon 26 Oct" for posts (dayRange is for released files).
 const dayRangeOf = list => dayRange(list.map(e => ({ postKey: e.key })));

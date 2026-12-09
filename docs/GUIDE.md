@@ -185,6 +185,9 @@ Everything is saved as you type.
 
 - **Publish up to:** the first two days of the draft are chosen by default; pick another day
   or **all days**. Later days stay in the draft for the next release.
+  The draft's card in Releases then lists the releases made from it step by step, each with
+  its days, number of posts and when it was sent, and what is still to publish; a click on
+  one shows that release below.
 - **The posts in order,** as thumbnails, with their number.
 - **Checks** with a **Show** link to the post: posts without caption, videos that will be
   split, day intros added automatically (a release that starts in the middle of a day begins

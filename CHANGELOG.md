@@ -12,6 +12,8 @@ listed by date rather than by version number. The project started in October 202
 - Tests: the Recycle Bin is mocked like WhatsApp, so the delete test is the same on every system.
 
 ### Changed
+- A draft published in steps lists its releases on its card: days, posts, when sent, and
+  what is still to publish.
 - CONTRIBUTING: every bug fix comes with a test that fails without the fix.
 - A test for the thumbnails' loading shimmer.
 

@@ -923,3 +923,18 @@ img.thumb-failed { background: #2b3f3e; }
 
 /* Compose: a card held long enough to be dragged */
 .card.lift .frame { transform: scale(1.04); box-shadow: 0 12px 26px rgba(12, 53, 50, .35); transition: transform .12s, box-shadow .12s; }
+
+/* The draft's card: the releases made from it step by step */
+.draft-done { flex-direction: column; gap: 6px; }
+.draft-done .steps-head { font-weight: 700; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted, #5b7471); }
+.draft-done .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto auto 1fr auto auto; column-gap: 14px; row-gap: 2px; position: relative; }
+.draft-done .step { display: contents; }
+.draft-done .step > * { padding: 4px 0; align-self: center; }
+.draft-done .step:not(.now) > * { cursor: pointer; }
+.draft-done .step:not(.now):hover > * { color: var(--lagoon); }
+.draft-done .step .dot { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; color: #fff; background: #b9c9c6; }
+.draft-done .step.sent .dot { background: #2e7d32; }
+.draft-done .step.partly .dot, .draft-done .step.ready .dot { background: #e0a43a; }
+.draft-done .step.now .dot { background: #fff; border: 2px dashed var(--lagoon); }
+.draft-done .step.now b { color: var(--lagoon); }
+.draft-done .step b { font-size: 13px; font-weight: 700; }

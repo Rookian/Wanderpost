@@ -31,6 +31,18 @@ test('publish only the first day; the second stays in the draft', async ({ page,
   // the draft still holds the second day
   await page.locator('#tabReleases').click();
   await expect(page.locator('.draft-card')).toContainText('2 posts');
+
+  // The draft's card lists the step that went out and what is still to publish.
+  const steps = page.locator('.draft-card .steps .step');
+  await expect(steps).toHaveCount(2);
+  await expect(steps.nth(0)).toContainText('Release 1');
+  await expect(steps.nth(0)).toContainText('3 posts');
+  await expect(steps.nth(0)).toContainText(/Mon.*9/);
+  await expect(steps.nth(0)).toContainText('sent');
+  await expect(steps.nth(1)).toContainText('Release 2');
+  await expect(steps.nth(1)).toContainText(/Tue.*10/);
+  await expect(steps.nth(1)).toContainText('still to publish');
+  if (process.env.SHOT) await page.locator('.draft-card').screenshot({ path: '/tmp/steps.png' });
 });
 
 test('the day choice counts split videos like the button does', async ({ page, app }) => {
