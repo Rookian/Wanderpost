@@ -142,12 +142,18 @@ function releaseTitle(name) {
 // The draft: the one release being put together, before its files are made. Its
 // posts are the posts in no release yet; "Create release" turns them into one.
 const hasDraft = () => !!posts.data.draft;
-// "Release 15", or "Release 13C" when steps of it went out already.
+// The draft's step: "15", or "13C" when steps 13A and 13B went out already.
 function draftLabel() {
   const g = draftGroup();
   return g ? `${g.no}${stepLetter(g.steps.length)}` : String(releaseGroups().length + 1);
 }
-const draftTitle = () => `Release ${draftLabel()}`;
+// The release the draft is: "Release 13" (also while its steps go out one by one).
+const draftTitle = () => `Release ${draftGroup() ? draftGroup().no : releaseGroups().length + 1}`;
+// What the next publish makes: "Release 13, step C", or "Release 15" in one go.
+const draftStepTitle = () => {
+  const g = draftGroup();
+  return g ? `${draftTitle()}, step ${stepLetter(g.steps.length)}` : draftTitle();
+};
 
 // state: "new" (not prepared yet), "prepared" (in a release, not
 // sent) or "sent". A post can have several files in a release (long videos are
@@ -885,12 +891,12 @@ function draftSteps(done, list, days) {
   });
   rows.push(el('li', { class: 'step now' },
     el('span', { class: 'dot' }),
-    el('b', {}, draftTitle()),
+    el('b', {}, `Release ${draftLabel()}`),
     el('span', {}, days || '–'),
     el('span', {}, list.length ? plural(list.length, 'post') : 'nothing left'),
     el('span', { class: 'muted' }, list.length ? 'still to publish' : '')));
   return el('div', { class: 'draft-done' },
-    el('div', { class: 'steps-head' }, `${draftTitle().replace(/[A-Z]+$/, '')} in steps`),
+    el('div', { class: 'steps-head' }, `${draftTitle()} in steps`),
     el('ol', { class: 'steps' }, ...rows));
 }
 
@@ -2403,7 +2409,7 @@ function openPostsExport() {
       if ($('#postsDlg').open && !$('#postsSetup').hidden) updatePostsExportInfo();
     });
   }
-  $('#postsTitle').textContent = `Review & publish · ${draftTitle()}`;
+  $('#postsTitle').textContent = `Review & publish · ${draftStepTitle()}`;
   $('#postsPhase').textContent = '';
   $('#postsStop').hidden = true;
   $('#postsClose').disabled = false;

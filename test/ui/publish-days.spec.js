@@ -31,7 +31,7 @@ test('publish only the first day; the second stays in the draft', async ({ page,
   // the draft still holds the second day: it is the next step of the same release
   await page.locator('#tabReleases').click();
   await expect(page.locator('.draft-card')).toContainText('2 posts');
-  await expect(page.locator('.draft-card > b')).toHaveText('Release 1B');
+  await expect(page.locator('.draft-card > b')).toHaveText('Release 1');
 
   // The draft's card lists the step that went out and what is still to publish.
   const steps = page.locator('.draft-card .steps .step');
@@ -65,6 +65,7 @@ test('publish only the first day; the second stays in the draft', async ({ page,
   // The rest goes out: the release is complete, its steps stay together as 1A and 1B,
   // and the next new draft is Release 2.
   await page.locator('.draft-card button', { hasText: 'Review & publish' }).click();
+  await expect(page.locator('#postsTitle')).toHaveText('Review & publish · Release 1, step B');
   await page.locator('#postsGo').click();
   await expect(page.locator('#postsPhase')).toContainText('Published', { timeout: 60_000 });
   await page.locator('#postsClose').click();
