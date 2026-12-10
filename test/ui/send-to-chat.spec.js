@@ -73,3 +73,13 @@ test('copy chosen favorites into a folder chosen in the folder dialog', async ({
   await page.locator('#favBar button', { hasText: 'clear' }).click();
   await expect(page.locator('#list .tile.chosen')).toHaveCount(0);
 });
+
+test('the dropdown waits until WhatsApp Web is signed in, then fills', async ({ page, app }) => {
+  app.whatsapp.plan({ login: 'signin' });   // the WhatsApp window shows its QR code
+  await page.goto(app.url);
+  await chooseTwoFavorites(page);
+  await page.locator('#favBar button', { hasText: 'Send to a chat' }).click();
+  await expect(page.locator('#chatSelect option').first()).toHaveText(/scan the QR code/);
+  app.whatsapp.plan({ login: 'ready' });    // signed in
+  await expect(page.locator('#chatSelect option')).toHaveCount(4);
+});

@@ -1463,13 +1463,22 @@ function openChatDlg() {
 }
 
 // WhatsApp signed in (the window opened when needed); false when it isn't yet.
+// Opens the WhatsApp window when needed and waits (up to 2 minutes) until it has loaded,
+// or until you signed in with the QR code.
 async function whatsAppReady(say) {
   let st = await api('/api/publish/status');
   if (st.login === 'ready') return true;
-  say('Opening WhatsApp Web … sign in there if it asks (QR code), then try again.');
+  say('Opening WhatsApp Web …');
   await api('/api/publish/open', {});
-  st = await api('/api/publish/status');
-  return st.login === 'ready';
+  for (let i = 0; i < 120; i++) {
+    st = await api('/api/publish/status');
+    if (st.login === 'ready') return true;
+    if (!$('#chatDlg').open) return false;
+    say(st.login === 'signin' ? 'Sign in to WhatsApp Web in its window (scan the QR code) …' : 'WhatsApp Web is loading …');
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  say('WhatsApp Web did not get ready; try again.');
+  return false;
 }
 
 // The dropdown: the chats in WhatsApp's list, most recent first.
