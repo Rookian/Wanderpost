@@ -7,7 +7,8 @@
 // every post, so a test can change it while publishing runs:
 //   { "login": "ready",            // or "closed" / "signin"
 //     "delayMs": 50,               // time per post
-//     "fail": { "<label>": "before" | "after" | "refuse" | "close" } }
+//     "fail": { "<label>": "before" | "after" | "refuse" | "close" },
+//     "chats": ["Mum", "Travel buddies"] }   // the chats WhatsApp "finds" (send to a chat)
 // <label> is the file name, or "<file> (n/m)" for part n of a long text. "before" fails
 // before Send (tried again), "after" after Send (uncertain), "refuse" as a file WhatsApp
 // doesn't accept, "close" as a closed window, "crash" ends the whole server process. A failure happens once, then the plan
@@ -54,7 +55,38 @@ const driver = {
   setNote: fn => { note = fn; },
 };
 
+// Sending to a chat: the chats of the plan; every batch that "went out" is logged as
+// "chat <name>: media|document <file>, <file>".
+let openChatTitle = null;
+const chatsOf = () => readPlan().chats || ['Mum', 'Travel buddies', 'Diving club'];
+const chatDriver = {
+  loginState: driver.loginState,
+  openChat: async title => {
+    if (!chatsOf().includes(title)) throw new Error(`No chat called "${title}" was found`);
+    openChatTitle = title;
+  },
+  sendBatch: async (files, asDocument, caption, dryRun) => {
+    const label = `chat ${openChatTitle}: ${asDocument ? 'document' : 'media'} ${files.map(f => path.basename(f)).join(', ')}${caption ? ` | ${caption}` : ''}`;
+    const plan = readPlan();
+    await new Promise(r => setTimeout(r, plan.delayMs ?? 50));
+    const what = (plan.fail || {}).chat;
+    if (what) { delete plan.fail.chat; writePlan(plan); }
+    if (what === 'before') throw new Error('Fake: the batch failed before Send');
+    if (dryRun) return;
+    sendClicked = true;
+    if (what === 'after') throw new Error('Fake: no confirmation for the batch');
+    log(label);
+  },
+  discardEditor: async () => {},
+  sendClicked: () => sendClicked,
+  resetSendClicked: () => { sendClicked = false; },
+  done: async () => { openChatTitle = null; },
+};
+
 module.exports = {
+  findChats: async name => chatsOf().filter(c => c.toLowerCase().includes(String(name).toLowerCase())),
+  sendToChat: (chat, files, opts) => real.runSendToChat(chatDriver, chat, files, opts),
+  chatBatches: real.chatBatches,
   open: async () => { opened = true; },
   close: async () => { opened = false; },
   loginState: () => driver.loginState(),

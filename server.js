@@ -1218,6 +1218,13 @@ const videoJobs = new Map();
 
 // The part being published to WhatsApp (or the last one): progress for the page.
 let publishJob = null;
+// Sending files to a chat (see /api/chat/send): one at a time, and not while publishing,
+// since both use the one WhatsApp window.
+let chatJob = null;
+function whatsAppFree() {
+  if (publishJob && publishJob.running) throw Object.assign(new Error('A part is being published; wait until that is done'), { code: 409 });
+  if (chatJob && chatJob.running) throw Object.assign(new Error('Files are being sent to a chat already'), { code: 409 });
+}
 
 // Saves from the browser carry the folder they belong to. One that arrives after
 // switching to another folder is dropped instead of landing in the wrong folder.
@@ -2052,6 +2059,27 @@ const routes = {
     await setLoved(currentFolder, path.basename(file), !!body.value);
     return { ok: true };
   },
+  // Copies favorites into the folder "Favorites" inside the journey folder (made when
+  // needed), e.g. to send them elsewhere. Files there already (same name and size) are
+  // skipped; the originals stay where they are. open: shows the folder in Explorer.
+  'POST /api/favorites/copy': async body => {
+    if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
+    if (!Array.isArray(body.names) || !body.names.length) throw Object.assign(new Error('No favorites to copy'), { code: 400 });
+    const files = body.names.map(n => fileInFolder(n, { mustExist: true }));
+    const dir = path.join(currentFolder, 'Favorites');
+    await fsp.mkdir(dir, { recursive: true });
+    let copied = 0, skipped = 0;
+    for (const f of files) {
+      const to = path.join(dir, path.basename(f));
+      const [a, b] = await Promise.all([fsp.stat(f), fsp.stat(to).catch(() => null)]);
+      if (b && b.size === a.size) { skipped++; continue; }
+      await fsp.copyFile(f, to + '.part');
+      await renameRetry(to + '.part', to);
+      copied++;
+    }
+    if (body.open) reveal(dir);
+    return { folder: dir, copied, skipped };
+  },
   'POST /api/crop': async body => {
     const file = fileInFolder(body.name, { mustExist: !!body.crop });
     return { crop: await setCrop(currentFolder, path.basename(file), body.crop) };
@@ -2341,6 +2369,7 @@ const routes = {
   'POST /api/publish/start': async body => {
     if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
     if (publishJob && publishJob.running) throw Object.assign(new Error('A part is being published already'), { code: 409 });
+    if (chatJob && chatJob.running) throw Object.assign(new Error('Files are being sent to a chat; wait until that is done'), { code: 409 });
     // Claimed before the first await, so two quick starts can't both run.
     const job = publishJob = {
       running: true, release: body.release, part: body.part, folder: currentFolder, total: 0, done: 0, dryRun: !!body.dryRun,
@@ -2406,6 +2435,58 @@ const routes = {
     })();
     return { job };
   },
+  // ----- sending files to a WhatsApp chat (a contact or group) -----
+  // The chats whose name matches, as WhatsApp's search finds them; nothing is sent.
+  'POST /api/chat/find': async body => {
+    const name = String(body.name || '').trim();
+    if (!name) throw Object.assign(new Error('Which contact or group?'), { code: 400 });
+    whatsAppFree();
+    if ((await publisher.loginState()) !== 'ready') throw Object.assign(new Error('Sign in to WhatsApp Web first'), { code: 409 });
+    return { chats: await publisher.findChats(name) };
+  },
+  // Sends files of the journey to the chat with exactly this name (found with
+  // /api/chat/find and confirmed by the user). Runs as a job; see /api/chat/status.
+  'POST /api/chat/send': async body => {
+    if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
+    const chat = String(body.chat || '').trim();
+    if (!chat) throw Object.assign(new Error('Which chat? (chat is missing)'), { code: 400 });
+    if (!Array.isArray(body.names) || !body.names.length) throw Object.assign(new Error('No files to send'), { code: 400 });
+    whatsAppFree();
+    const job = chatJob = { running: true, chat, total: body.names.length, sentFiles: 0, batches: 0, batchesDone: 0, error: null, uncertain: false, started: stampFromDate(new Date()) };
+    let files;
+    try {
+      files = [];
+      for (const n of body.names) {
+        const full = fileInFolder(n, { mustExist: true });
+        const kind = mediaType(full);
+        if (!kind) throw Object.assign(new Error(`${n} is not a photo or video`), { code: 400 });
+        files.push({ path: full, name: path.basename(full), type: kind, bytes: (await fsp.stat(full)).size });
+      }
+      if ((await publisher.loginState()) !== 'ready') throw Object.assign(new Error('Sign in to WhatsApp Web first'), { code: 409 });
+    } catch (err) {
+      chatJob = null;
+      throw err;
+    }
+    job.batches = publisher.chatBatches(files).length;
+    job.asFiles = files.filter(f => f.type === 'video' && f.bytes > 64 * 1024 * 1024).length;
+    (async () => {
+      try {
+        await publisher.sendToChat(chat, files, {
+          caption: String(body.caption || ''), dryRun: !!body.dryRun,
+          onBatch: (n, batch) => { job.batchesDone = n; job.sentFiles += batch.files.length; },
+        });
+      } catch (err) {
+        job.error = err.message || String(err);
+        job.uncertain = !!err.uncertain;
+      } finally {
+        job.running = false;
+        job.finished = stampFromDate(new Date());
+        console.log(job.error ? `Sending to ${chat} stopped: ${job.error}` : `Sent ${job.sentFiles} files to ${chat}`);
+      }
+    })();
+    return { job };
+  },
+  'GET /api/chat/status': async () => ({ job: chatJob }),
   // Stops after the post that is being sent right now.
   'POST /api/publish/stop': async () => {
     if (publishJob && publishJob.running) publishJob.stopRequested = true;

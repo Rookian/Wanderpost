@@ -366,6 +366,142 @@ async function runPublish(driver, items, dir, { onPosted, shouldStop = () => fal
   return { stopped: false };
 }
 
+// ---------- sending files to a chat (a contact or group) ----------
+// Found by name with WhatsApp Web's own chat search; nothing is sent until the user has
+// confirmed the exact chat name that search found.
+
+const searchBox = () => page.locator('#side [contenteditable="true"][role="textbox"], [contenteditable="true"][aria-label*="Search" i]').first();
+
+async function searchChats(name) {
+  await clearDialogs();
+  const box = searchBox();
+  await box.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.insertText(name);
+  await page.waitForTimeout(1500);   // the results come as you type
+}
+
+async function clearSearch() {
+  const box = searchBox();
+  if (await box.isVisible().catch(() => false)) {
+    await box.click().catch(() => {});
+    await page.keyboard.press('Control+A').catch(() => {});
+    await page.keyboard.press('Backspace').catch(() => {});
+  }
+}
+
+// The chats (contacts and groups) whose name matches, as WhatsApp lists them: [title, …].
+async function findChats(name) {
+  await searchChats(name);
+  const titles = await page.locator('#pane-side span[title]').evaluateAll(els =>
+    els.map(e => e.getAttribute('title')).filter(Boolean));
+  await clearSearch();
+  // Chat names first, once each (the list also shows message snippets with a title).
+  return [...new Set(titles)].slice(0, 8);
+}
+
+// Opens the chat with exactly this name; refuses when the open chat's header says
+// anything else, so nothing goes to the wrong person.
+async function openChat(title) {
+  await searchChats(title);
+  const row = page.locator(`#pane-side span[title="${title.replace(/(["\\])/g, '\\$1')}"]`).first();
+  await row.waitFor({ state: 'visible', timeout: 10000 }).catch(() => { throw new Error(`No chat called "${title}" was found`); });
+  await row.click();
+  const header = page.locator('#main header');
+  await header.waitFor({ state: 'visible', timeout: 10000 });
+  const shown = await header.locator('span[title], span[dir="auto"]').first().innerText().catch(() => '');
+  if (shown.trim() !== title.trim()) throw new Error(`WhatsApp opened "${shown.trim()}" instead of "${title}"; nothing was sent`);
+}
+
+// One batch: the files attached together, with one caption, sent with one click.
+async function sendBatch(files, asDocument, caption, dryRun) {
+  await clearDialogs();
+  await page.locator('#main').getByRole('button', { name: /^attach$/i }).click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: 15000 }),
+    page.getByRole('menuitem', { name: asDocument ? /^document$/i : /^photos & videos$/i }).click(),
+  ]);
+  await chooser.setFiles(files);
+  const box = page.getByRole('textbox', { name: /add a caption/i }).first();
+  await box.waitFor({ state: 'visible', timeout: 60000 }).catch(() => {
+    throw new Error('WhatsApp did not accept the files (too big or unsupported?)');
+  });
+  if (caption) {
+    await box.click();
+    await page.keyboard.insertText(caption.replace(/\s*\n\s*/g, ' ').trim());
+  }
+  const send = page.locator('[role="button"][aria-label^="Send"]').last();
+  if (dryRun) {
+    await send.waitFor({ state: 'visible', timeout: 10000 });
+    await discardEditor();
+    return;
+  }
+  sendClicked = true;
+  await send.click();
+  await box.waitFor({ state: 'detached', timeout: 120000 });
+  // Uploading: the new messages show a clock until they are on WhatsApp's server.
+  const start = Date.now();
+  await page.waitForTimeout(1500);
+  while (await page.locator('#main [data-icon="msg-time"]').count().catch(() => 0)) {
+    if (Date.now() - start > SENT_MAX_MS) throw new Error(`WhatsApp was still sending after ${Math.round(SENT_MAX_MS / 60000)} minutes`);
+    await page.waitForTimeout(1000);
+  }
+}
+
+const chatDriver = {
+  loginState,
+  openChat: title => openChat(title),
+  sendBatch: (files, asDocument, caption, dryRun) => sendBatch(files, asDocument, caption, dryRun),
+  discardEditor: () => discardEditor(),
+  sendClicked: () => sendClicked,
+  resetSendClicked: () => { sendClicked = false; },
+  done: () => clearSearch(),
+};
+
+// WhatsApp takes videos up to 64 MB as videos; bigger ones go as files (documents, up to
+// 2 GB), so they arrive at all. Up to 30 files go out with one click.
+const MEDIA_MAX_BYTES = 64 * 1024 * 1024;
+const BATCH = 30;
+
+function chatBatches(files) {
+  const media = files.filter(f => !(f.type === 'video' && f.bytes > MEDIA_MAX_BYTES));
+  const docs = files.filter(f => f.type === 'video' && f.bytes > MEDIA_MAX_BYTES);
+  const out = [];
+  for (const [list, asDocument] of [[media, false], [docs, true]]) {
+    for (let i = 0; i < list.length; i += BATCH) out.push({ files: list.slice(i, i + BATCH), asDocument });
+  }
+  return out;
+}
+
+// files: [{ path, name, type, bytes }]. The caption goes with the first batch. A batch
+// that fails before Send is not sent; after Send it is never repeated (it may be out):
+// that error is `uncertain`. onBatch(n, batch) after each batch went out.
+async function runSendToChat(driver, chat, files, { caption = '', dryRun = false, onBatch = () => {}, shouldStop = () => false } = {}) {
+  if ((await driver.loginState()) !== 'ready') throw new Error('WhatsApp Web is not signed in');
+  const batches = chatBatches(files);
+  await driver.openChat(chat);
+  try {
+    for (let n = 0; n < batches.length; n++) {
+      if (shouldStop()) return { stopped: true, sent: n };
+      driver.resetSendClicked();
+      try {
+        await driver.sendBatch(batches[n].files.map(f => f.path), batches[n].asDocument, n === 0 ? caption : '', dryRun);
+      } catch (err) {
+        if (driver.sendClicked()) throw Object.assign(err, { uncertain: true, batch: n });
+        await driver.discardEditor().catch(() => {});
+        throw Object.assign(err, { batch: n });
+      }
+      await onBatch(n + 1, batches[n]);
+    }
+  } finally {
+    await driver.done().catch(() => {});
+  }
+  return { stopped: false, sent: batches.length };
+}
+
+const sendToChat = (chat, files, opts) => runSendToChat(chatDriver, chat, files, opts);
+
 // The same, in the WhatsApp window (positional arguments, as the server calls it).
 function publish(items, dir, onPosted, shouldStop, dryRun = false, onNote = () => {}, onPart = async () => {}, onItem = () => {}) {
   return runPublish(whatsAppDriver, items, dir, { onPosted, shouldStop, dryRun, onNote, onPart, onItem });
@@ -436,4 +572,4 @@ async function close() {
   page = null;
 }
 
-module.exports = { open, loginState, publish, runPublish, close, findBrowser, inspectTextStatus, tryTextStatus, statusTexts, isTextStatus, lastDialogText: () => lastDialog };
+module.exports = { open, loginState, publish, runPublish, findChats, sendToChat, runSendToChat, chatBatches, close, findBrowser, inspectTextStatus, tryTextStatus, statusTexts, isTextStatus, lastDialogText: () => lastDialog };

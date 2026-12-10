@@ -289,6 +289,7 @@ function renderList() {
       ? 'No favorites yet. Press F (or ♡ over the picture) to make a photo or video a favorite.'
       : 'No photos or videos in this folder.'));
     renderPickBar();
+    renderFavBar();
     return;
   }
   const released = releasedFiles();
@@ -329,6 +330,7 @@ function renderList() {
   });
   scrollSelIntoView();
   renderPickBar();
+  renderFavBar();
 }
 
 function renderGroupHeader(key, s, closed, ckey) {
@@ -1382,6 +1384,138 @@ async function deleteCurrent() {
   toast(`🗑 ${it.name} deleted (in the Recycle Bin)`);
 }
 
+// ---------- favorites to a WhatsApp chat ----------
+// Favorites (the files shown in the Favorites view) go to a contact or group: you choose
+// which, type a name, WhatsApp's search shows the chats it finds, you click the right
+// one and confirm. Photos and videos go as media (WhatsApp compresses them); videos over
+// 64 MB go as files, since WhatsApp takes videos only up to that size.
+const CHAT_MEDIA_MAX = 64 * 1024 * 1024;
+const chatSend = { files: [], on: new Set(), chat: null, poll: null };
+
+function renderFavBar() {
+  const bar = $('#favBar');
+  if (!bar) return;
+  bar.replaceChildren();
+  if (state.mode !== 'favorites' || !state.folder) return;
+  const n = state.view.length;
+  if (!n) return;
+  bar.append(el('span', {}, `${n} favorite${n === 1 ? '' : 's'}`), el('span', { class: 'grow' }),
+    el('button', { onclick: copyFavorites, title: 'Copies these favorites into the folder "Favorites" in the journey folder and opens it, e.g. to send them on Discord' }, ic('folder'), 'Copy to a folder'),
+    el('button', { onclick: openChatDlg, title: 'Send favorites to a contact or group on WhatsApp' }, ic('send'), 'Send to a chat …'));
+}
+
+async function copyFavorites() {
+  const names = state.view.map(it => it.name);
+  if (!names.length) return;
+  toast(`Copying ${names.length} favorite${names.length === 1 ? '' : 's'} …`);
+  try {
+    const r = await api('/api/favorites/copy', { names, open: true });
+    toast(`📁 ${r.copied} copied into the folder "Favorites"` + (r.skipped ? ` (${r.skipped} were there already)` : ''));
+  } catch (err) {
+    toast('Could not copy: ' + err.message);
+  }
+}
+
+function openChatDlg() {
+  chatSend.files = state.view.slice();
+  // The one shown is chosen to start with; All / None or a click changes that.
+  const cur = current();
+  chatSend.on = new Set(cur && chatSend.files.includes(cur) ? [cur.name] : []);
+  chatSend.chat = null;
+  $('#chatName').value = '';
+  $('#chatCaption').value = '';
+  $('#chatMatches').replaceChildren();
+  $('#chatStatus').textContent = '';
+  renderChatFiles();
+  $('#chatDlg').showModal();
+  $('#chatName').focus();
+}
+
+function renderChatFiles() {
+  $('#chatFiles').replaceChildren(...chatSend.files.map(it => el('div', {
+    class: 'cfile' + (chatSend.on.has(it.name) ? ' on' : ''), title: it.name,
+    onclick: () => { if (chatSend.on.has(it.name)) chatSend.on.delete(it.name); else chatSend.on.add(it.name); renderChatFiles(); },
+  }, el('img', { src: thumbSrc(it), alt: '', loading: 'lazy' }), el('span', { class: 'tick' }, chatSend.on.has(it.name) ? '✓' : ''),
+  it.type === 'video' ? el('span', { class: 'vid' }, '▶ video') : null)));
+  const chosen = chatSend.files.filter(f => chatSend.on.has(f.name));
+  const big = chosen.filter(f => f.type === 'video' && f.size > CHAT_MEDIA_MAX).length;
+  $('#chatCount').textContent = `${chosen.length} of ${chatSend.files.length} chosen`;
+  $('#chatNote').textContent = big
+    ? `${big} video${big === 1 ? ' is' : 's are'} over 64 MB: WhatsApp takes ${big === 1 ? 'it' : 'them'} only as a file (full quality; opened with a tap).`
+    : 'Photos and videos go as normal media; WhatsApp makes them a bit smaller.';
+  renderChatGo();
+}
+
+function renderChatGo() {
+  const n = chatSend.on.size;
+  const busy = !!chatSend.poll;
+  $('#chatGo').disabled = busy || !n || !chatSend.chat;
+  $('#chatGo').textContent = chatSend.chat ? `Send ${n} file${n === 1 ? '' : 's'} to ${chatSend.chat}` : 'Send';
+}
+
+async function findChat() {
+  const name = $('#chatName').value.trim();
+  if (!name) return;
+  chatSend.chat = null;
+  renderChatGo();
+  const box = $('#chatMatches');
+  box.replaceChildren(el('span', { class: 'muted' }, 'Searching WhatsApp …'));
+  try {
+    let st = await api('/api/publish/status');
+    if (st.login !== 'ready') {
+      box.replaceChildren(el('span', { class: 'muted' }, 'Opening WhatsApp Web … sign in there if it asks (QR code), then search again.'));
+      await api('/api/publish/open', {});
+      st = await api('/api/publish/status');
+      if (st.login !== 'ready') return;
+    }
+    const { chats } = await api('/api/chat/find', { name });
+    if (!chats.length) { box.replaceChildren(el('span', { class: 'muted' }, `WhatsApp finds no chat called "${name}".`)); return; }
+    const pick = c => { chatSend.chat = c; for (const b of box.querySelectorAll('button')) b.classList.toggle('on', b.textContent === c); renderChatGo(); };
+    box.replaceChildren(el('span', { class: 'muted' }, 'Which one?'), ...chats.map(c => el('button', { onclick: () => pick(c) }, c)));
+    if (chats.length === 1) pick(chats[0]);
+  } catch (err) {
+    box.replaceChildren(el('span', { class: 'warn' }, err.message));
+  }
+}
+
+async function sendToChat() {
+  const files = chatSend.files.filter(f => chatSend.on.has(f.name));
+  const chat = chatSend.chat;
+  if (!files.length || !chat) return;
+  if (!confirm(`Send ${files.length} file${files.length === 1 ? '' : 's'} to "${chat}" on WhatsApp now?\n\nOnce sent, they can only be deleted in WhatsApp itself.`)) return;
+  try {
+    await api('/api/chat/send', { chat, names: files.map(f => f.name), caption: $('#chatCaption').value });
+  } catch (err) {
+    $('#chatStatus').textContent = 'Not sent: ' + err.message;
+    return;
+  }
+  $('#chatStatus').textContent = `Sending to ${chat} …`;
+  chatSend.poll = setInterval(async () => {
+    let job;
+    try { ({ job } = await api('/api/chat/status')); } catch { return; }
+    if (!job) return;
+    if (job.running) { $('#chatStatus').textContent = `Sending to ${chat} … ${job.sentFiles} of ${job.total} files out`; return; }
+    clearInterval(chatSend.poll);
+    chatSend.poll = null;
+    renderChatGo();
+    $('#chatStatus').textContent = job.error
+      ? (job.uncertain ? `Stopped after Send: ${job.error}. Check the chat in WhatsApp before sending again.` : `Not sent: ${job.error}`) +
+        (job.sentFiles ? ` (${job.sentFiles} of ${job.total} files had gone out.)` : '')
+      : `✓ Sent ${job.sentFiles} file${job.sentFiles === 1 ? '' : 's'} to ${chat}.`;
+    if (!job.error) toast(`✓ Sent to ${chat}`);
+  }, 800);
+  renderChatGo();
+}
+
+function initChatDlg() {
+  $('#chatAll').addEventListener('click', () => { chatSend.on = new Set(chatSend.files.map(f => f.name)); renderChatFiles(); });
+  $('#chatNone').addEventListener('click', () => { chatSend.on.clear(); renderChatFiles(); });
+  $('#chatFind').addEventListener('click', findChat);
+  $('#chatName').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); findChat(); } });
+  $('#chatGo').addEventListener('click', sendToChat);
+  $('#chatClose').addEventListener('click', () => $('#chatDlg').close());
+}
+
 // ---------- favorites (♥, F): kept apart from picking for a release (P) ----------
 
 async function toggleLoved() {
@@ -2189,6 +2323,7 @@ function init() {
   $('#rotLeft').addEventListener('click', () => rotateCurrent(-1));
   $('#rotRight').addEventListener('click', () => rotateCurrent(1));
   $('#pickBtn').addEventListener('click', toggleFavorite);
+  initChatDlg();
   $('#deleteBtn').addEventListener('click', deleteCurrent);
   $('#focusBtn').addEventListener('click', () => toggleFocus());
   $('#navPrev').addEventListener('click', () => select(step(state.sel, -1)));

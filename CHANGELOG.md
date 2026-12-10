@@ -4,11 +4,21 @@ User-visible changes, newest first. Wanderpost is used from the repository, so c
 listed by date rather than by version number. The project started in October 2026 as
 "MediaPicker"; the history before 1 November 2026 is in the first commit.
 
-## 2026-12-09
+## 2026-12-10
+
+### Added
+- **Favorites → a WhatsApp chat:** choose favorites, find a contact or group by name,
+  confirm, and they go out as media (videos over 64 MB as files), with an optional message.
+- **Favorites → a folder:** "Copy to a folder" copies all favorites into "Favorites" in the
+  journey folder and opens it.
 
 ### Fixed
 - Full screen from Compose: a video post's caption box disappeared once the video played
   past its scene; now the post stays, its caption too, and its scene plays in a loop.
+
+## 2026-12-09
+
+### Fixed
 - Review & publish: the day choice counted the posts before videos were split for
   sharpness (e.g. "48 posts" while 50 were published); it now counts like the button.
 - Tests: the Recycle Bin is mocked like WhatsApp, so the delete test is the same on every system.
