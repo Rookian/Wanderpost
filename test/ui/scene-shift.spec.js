@@ -8,6 +8,17 @@ const scenes = trip => {
   try { const c = JSON.parse(fs.readFileSync(path.join(trip, 'VID_20260310_152000.mp4.cuts.json'), 'utf8')); return c.scenes || c; } catch { return null; }
 };
 
+// The scene bars are drawn anew when the scenes are saved: wait until one stands still.
+async function boxOf(page, loc) {
+  for (let i = 0; i < 30; i++) {
+    await expect(loc).toBeVisible();
+    const b = await loc.boundingBox();
+    if (b) return b;
+    await page.waitForTimeout(100);
+  }
+  throw new Error('no box');
+}
+
 test('drag a scene along the timeline', async ({ page, app }) => {
   await page.goto(app.url);
   await page.getByRole('button', { name: 'New release' }).click();
@@ -15,8 +26,8 @@ test('drag a scene along the timeline', async ({ page, app }) => {
   await seek(page, 1); await page.keyboard.press('i'); await seek(page, 2); await page.keyboard.press('o');
   await expect.poll(() => (scenes(app.trip) || []).length).toBe(1);
   const seg = page.locator('#tlScenes .seg').first();
-  const tl = await page.locator('#timeline').boundingBox();
-  const b = await seg.boundingBox();
+  const tl = await boxOf(page, page.locator('#timeline'));
+  const b = await boxOf(page, seg);
   // 2 s to the right (the test video is 6 s long).
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await page.mouse.down();
@@ -29,8 +40,7 @@ test('drag a scene along the timeline', async ({ page, app }) => {
   expect(sc.end - sc.start).toBeCloseTo(1, 1);
 
   // Not past the end of the video.
-  await expect(seg).toBeVisible();
-  const b2 = await seg.boundingBox();
+  const b2 = await boxOf(page, seg);
   await page.mouse.move(b2.x + b2.width / 2, b2.y + b2.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(300);
