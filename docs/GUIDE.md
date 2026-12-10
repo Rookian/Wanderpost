@@ -97,7 +97,8 @@ Click a tile to see the file on the right; **Enter** or a double-click opens ful
 with zoom (mouse wheel or two fingers) and a strip of all files.
 In full screen, a picked photo shows its **WhatsApp caption** at the bottom, ready to type;
 for a video, the caption of the scene the playhead is in (between scenes there is none). It is
-the same caption as in Compose; a double-click on a post in Compose opens it the same way.
+the same caption as in Compose; a double-click on a post in Compose opens it the same way,
+and a video post then plays its scene in a loop with its caption shown all the time.
 
 | Key | Action |
 |---|---|

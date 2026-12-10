@@ -1250,7 +1250,9 @@ function focusEntry() {
   const it = current();
   if (!state.focus || !it) return null;
   let key = null;
-  if (it.type === 'image') key = imgKey(it.name);
+  const fp = state.focusPost;
+  if (fp && fp.name === it.name) key = fp.key;   // opened from Compose: that post
+  else if (it.type === 'image') key = imgKey(it.name);
   else {
     const v = video();
     const t = v ? v.currentTime : 0;
@@ -1308,7 +1310,10 @@ function initFullscreenCaptions() {
 async function viewPost(e) {
   // Compose: the files of the release being made (not removed ones); Releases: the
   // files of the part this post is in.
-  if (e.kind === 'media' && e.item) { openInFocus(e.item, e.start || 0, browseFiles(e)); return; }
+  if (e.kind === 'media' && e.item) {
+    openInFocus(e.item, e.start || 0, browseFiles(e), e.type === 'video' ? { key: e.key, start: e.start, end: e.end } : null);
+    return;
+  }
   const v = postView(e);
   if (v.map && v.map.length) {
     const s = mapState(v.map);

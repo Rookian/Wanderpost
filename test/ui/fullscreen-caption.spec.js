@@ -83,3 +83,31 @@ test('from Compose: double-click a post, write its caption in full screen', asyn
   await text.click();
   await expect(page.locator('#pCaption')).toHaveValue('More soon');
 });
+
+/* global video -- the page's own function, used in page.evaluate */
+test('a video post opened from Compose: its caption stays, its scene plays in a loop', async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'New release' }).click();
+  await page.locator('#list .tile', { hasText: 'VID_' }).first().click();
+  await seek(page, 2); await page.keyboard.press('i'); await seek(page, 3); await page.keyboard.press('o');
+  await page.locator('#tabArrange').click();
+  await page.locator('#gallery .gsec-new .card[data-key]').first().dblclick();
+  const box = page.locator('#focusCaption');
+  await expect(box).toBeVisible();
+  await box.locator('textarea').fill('Up in the clouds');
+  await page.keyboard.press('Escape');
+
+  // Playing runs past the scene's end: it starts the scene again, the caption stays.
+  await page.evaluate(() => video().play());
+  await page.waitForTimeout(2500);
+  const t = await page.evaluate(() => video().currentTime);
+  expect(t).toBeGreaterThanOrEqual(1.9);
+  expect(t).toBeLessThanOrEqual(3.3);
+  await expect(box).toBeVisible();
+  await expect(box.locator('textarea')).toHaveValue('Up in the clouds');
+
+  // Clicked somewhere else on the timeline: still this post's caption.
+  await page.evaluate(() => { video().pause(); video().currentTime = 5; });
+  await expect(box).toBeVisible();
+  await expect(box.locator('textarea')).toHaveValue('Up in the clouds');
+});

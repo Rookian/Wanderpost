@@ -481,6 +481,8 @@ function select(i) {
   state.pendingStart = null;
   // Another file starts at normal speed (a scene keeps its own speed anyway).
   if (i !== prev) { state.speed = 1; speedTargetKey = null; }
+  // Another file: no longer the post opened from Compose.
+  if (state.focusPost && state.view[i] && state.view[i].name !== state.focusPost.name) state.focusPost = null;
   refreshRow(prev);
   refreshRow(i);
   scrollSelIntoView();
@@ -1486,6 +1488,7 @@ function toggleFocus(on = !state.focus) {
   if (on && (!inPickView() || !current())) return;
   if (state.focus === on) return;
   state.focus = on;
+  if (!on) state.focusPost = null;
   document.body.classList.toggle('focus', on);
   if (on) {
     if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
@@ -1513,8 +1516,12 @@ function toggleFocus(on = !state.focus) {
 // The same full screen as in Pick, for a file shown in Compose or Releases: the file
 // (a video at the given second), the day strip, all keys. Leaving it goes back.
 // only: names of the files to show (the posts of Compose, or of a release part).
-function openInFocus(it, start = 0, only = null) {
+// post: { key, start, end } when a video post was opened from Compose: full screen then
+// stays with that post (its caption is shown wherever the playhead is) and plays its
+// scene in a loop, as it will look in WhatsApp.
+function openInFocus(it, start = 0, only = null, post = null) {
   if (!it) return;
+  state.focusPost = post ? { ...post, name: it.name } : null;
   state.returnMode = state.mode;
   state.browseOnly = only && only.size ? new Set([...only, it.name]) : null;
   buildView();
@@ -1633,6 +1640,11 @@ function updateTimeline() {
   }
   $('#timeInfo').textContent = `${fmtTime(v.currentTime)} / ${fmtTime(dur)}`;
   syncSpeedTarget();
+  // The post opened from Compose plays its scene in a loop.
+  const fp = state.focusPost;
+  if (fp && fp.end > fp.start && current() && current().name === fp.name && !v.paused && v.currentTime >= fp.end - 0.02) {
+    v.currentTime = fp.start;
+  }
   if (state.focus) renderFocusCaption();  // the scene at the playhead
 }
 

@@ -7,6 +7,8 @@ listed by date rather than by version number. The project started in October 202
 ## 2026-12-09
 
 ### Fixed
+- Full screen from Compose: a video post's caption box disappeared once the video played
+  past its scene; now the post stays, its caption too, and its scene plays in a loop.
 - Review & publish: the day choice counted the posts before videos were split for
   sharpness (e.g. "48 posts" while 50 were published); it now counts like the button.
 - Tests: the Recycle Bin is mocked like WhatsApp, so the delete test is the same on every system.
