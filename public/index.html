@@ -372,19 +372,21 @@
     </div>
   </dialog>
 
-  <!-- Favorites to a WhatsApp chat: which files, which chat (found by name, confirmed), a caption. -->
+  <!-- Favorites chosen with P to a WhatsApp chat (found by name, confirmed). -->
   <dialog id="chatDlg">
-    <h2>Send favorites to a WhatsApp chat</h2>
+    <h2 id="chatTitle">Send favorites to a WhatsApp chat</h2>
     <div class="chat-pick-head"><span id="chatCount"></span>
       <button id="chatAll" class="linkbtn">All</button> · <button id="chatNone" class="linkbtn">None</button></div>
     <div id="chatFiles" class="chat-files"></div>
     <p id="chatNote" class="muted"></p>
-    <label class="field">To (a contact or group)
-      <div class="chat-find"><input id="chatName" placeholder="Name, e.g. Mum or Travel buddies" autocomplete="off">
-        <button id="chatFind">Find</button></div></label>
-    <div id="chatMatches" class="chat-matches"></div>
-    <label class="field">Message with the files (optional)
-      <textarea id="chatCaption" rows="2" placeholder="e.g. Greetings from Bali 🌴"></textarea></label>
+    <div id="chatOnly">
+      <label class="field">To (a contact or group)
+        <div class="chat-find"><input id="chatName" placeholder="Name, e.g. Mum or Travel buddies" autocomplete="off">
+          <button id="chatFind">Find</button></div></label>
+      <div id="chatMatches" class="chat-matches"></div>
+      <label class="field">Message with the files (optional)
+        <textarea id="chatCaption" rows="2" placeholder="e.g. Greetings from Bali 🌴"></textarea></label>
+    </div>
     <p id="chatStatus" class="muted"></p>
     <div class="btns">
       <button id="chatClose">Close</button>

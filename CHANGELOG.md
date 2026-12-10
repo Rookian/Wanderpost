@@ -7,10 +7,10 @@ listed by date rather than by version number. The project started in October 202
 ## 2026-12-10
 
 ### Added
-- **Favorites → a WhatsApp chat:** choose favorites, find a contact or group by name,
-  confirm, and they go out as media (videos over 64 MB as files), with an optional message.
-- **Favorites → a folder:** "Copy to a folder" copies all favorites into "Favorites" in the
-  journey folder and opens it.
+- **Favorites elsewhere:** in Favorites, **P** chooses files. **Copy to a folder …** copies
+  them into a folder chosen in the folder dialog; **Send to a chat …** sends them to a
+  WhatsApp contact or group, found by name and confirmed (media; videos over 64 MB as files),
+  with an optional message.
 
 ### Fixed
 - Full screen from Compose: a video post's caption box disappeared once the video played

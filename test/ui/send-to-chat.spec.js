@@ -1,26 +1,38 @@
 'use strict';
-// Favorites to a WhatsApp chat (fake WhatsApp): choose files, find the chat by name,
-// confirm, and the files go out together with the message.
+// Favorites elsewhere: in the Favorites view, P chooses files; the chosen ones are copied
+// into a folder (folder dialog) or sent to a WhatsApp chat (fake WhatsApp), found by name
+// and confirmed.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { test, expect } = require('./fixtures');
 
-test('send favorites to a chat', async ({ page, app }) => {
-  await page.goto(app.url);
+async function chooseTwoFavorites(page) {
   await page.getByRole('button', { name: 'New release' }).click();
   await page.keyboard.press('f');                // two favorites
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('f');
   await page.locator('#tabReleases').click();
   await page.locator('#tabFavorites').click();
-  await expect(page.locator('#favBar')).toContainText('2 favorites');
+  await expect(page.locator('#favBar')).toContainText('2 favorites · choose files with P');
+  await expect(page.locator('#favBar button', { hasText: 'Copy to a folder' })).toBeDisabled();
+  await page.locator('#list .tile').first().click();
+  await page.keyboard.press('p');
+  await expect(page.locator('#list .tile').first()).toHaveClass(/\bchosen\b/);
+  await expect(page.locator('#pickBtn')).toHaveText('✓ Chosen');
+  await page.keyboard.press('ArrowDown');
+  await page.locator('#pickBtn').click();       // the button does the same
+  await expect(page.locator('#favBar')).toContainText('2 chosen');
+}
+
+test('send chosen favorites to a chat', async ({ page, app }) => {
+  await page.goto(app.url);
+  await chooseTwoFavorites(page);
   await page.locator('#favBar button', { hasText: 'Send to a chat' }).click();
 
-  const dlg = page.locator('#chatDlg');
-  await expect(dlg).toBeVisible();
-  await expect(page.locator('#chatCount')).toHaveText(/1 of 2 chosen/);   // the one shown
-  await page.locator('#chatAll').click();
+  await expect(page.locator('#chatDlg')).toBeVisible();
   await expect(page.locator('#chatCount')).toHaveText('2 of 2 chosen');
   await expect(page.locator('#chatGo')).toBeDisabled();                    // no chat yet
-
   await page.locator('#chatName').fill('travel');
   await page.locator('#chatName').press('Enter');
   await expect(page.locator('#chatMatches button')).toHaveText(['Travel buddies']);
@@ -42,15 +54,16 @@ test('send favorites to a chat', async ({ page, app }) => {
   expect(posted[0]).toMatch(/^chat Travel buddies: media .+, .+ \| Greetings from Bali$/);
 });
 
-test('copy the favorites into a folder', async ({ page, app }) => {
-  const fs = require('fs');
-  const path = require('path');
+test('copy chosen favorites into a folder chosen in the folder dialog', async ({ page, app }) => {
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-copy-'));
+  // The folder dialog (Windows) answers with this folder.
+  await page.route('**/api/favorites/pick', route => route.fulfill({ json: { folder: dest } }));
   await page.goto(app.url);
-  await page.getByRole('button', { name: 'New release' }).click();
-  await page.keyboard.press('f');
-  await page.locator('#tabReleases').click();
-  await page.locator('#tabFavorites').click();
+  await chooseTwoFavorites(page);
   await page.locator('#favBar button', { hasText: 'Copy to a folder' }).click();
-  await expect(page.locator('#toast')).toContainText('1 copied into the folder "Favorites"');
-  expect(fs.readdirSync(path.join(app.trip, 'Favorites'))).toHaveLength(1);
+  await expect(page.locator('#toast')).toContainText('2 copied to');
+  expect(fs.readdirSync(dest)).toHaveLength(2);
+  // "clear" unchooses all.
+  await page.locator('#favBar button', { hasText: 'clear' }).click();
+  await expect(page.locator('#list .tile.chosen')).toHaveCount(0);
 });

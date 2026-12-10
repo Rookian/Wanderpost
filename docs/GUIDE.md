@@ -57,7 +57,7 @@ The header has two places, and a release in the making has two steps:
 | Where | What it's for |
 |---|---|
 | **Releases** | The start page: the release being made (the **draft**) on top, then every release, newest first. |
-| **Favorites** | Your ♥ files, independent of releases. Its bar copies them into a folder or sends them to a WhatsApp chat (see below). |
+| **Favorites** | Your ♥ files, independent of releases. P chooses files to copy into a folder or send to a WhatsApp chat (see below). |
 | **1 · Pick** | All files of the journey, grouped by day: pick photos and mark video scenes for the draft. |
 | **2 · Compose** | The draft's posts: captions, text posts, day intros, map summaries, collages, order. |
 
@@ -77,14 +77,16 @@ scenes and text posts. Your photos and videos are never changed.
 
 ### Favorites elsewhere: a folder, or a WhatsApp chat
 
-In **Favorites** the bar above the files has two buttons:
+In **Favorites**, **P** (or **☐ Choose** over the picture) chooses the file shown, also in
+full screen; chosen files get an orange tick, and the bar above counts them (**clear**
+unchooses all). Then:
 
-- **Copy to a folder** copies all favorites shown into the folder **Favorites** inside the
-  journey folder and opens it in Explorer, e.g. to send them on Discord. The originals stay
-  where they are; files that are there already are skipped.
-- **Send to a chat …** sends favorites to a contact or group on WhatsApp. Click the files to
-  send (or **All**), type a name and press **Find**: WhatsApp's search shows the chats it
-  finds, and you click the right one. Nothing goes out before you confirm the exact chat
+- **Copy to a folder …** opens the folder dialog; the chosen files are copied there as
+  they are (full quality) and the folder opens in Explorer, e.g. to send them on Discord.
+  The originals stay where they are; files that are there already are skipped.
+- **Send to a chat …** sends them to a contact or group on WhatsApp. Type a name and press
+  **Find**: WhatsApp's search shows the chats it finds, and you click the right one (a click
+  on a file in the window leaves it out). Nothing goes out before you confirm the exact chat
   name. Photos and videos go as normal media (WhatsApp makes them smaller); videos over
   64 MB go as files, since WhatsApp only takes them that way. An optional message goes with
   the first files.
@@ -122,6 +124,7 @@ and a video post then plays its scene in a loop with its caption shown all the t
 | 0 | Reset the zoom |
 | P | Pick a photo or a whole video for the draft |
 | F | ♥ favorite |
+| P (in Favorites) | Choose the file to copy into a folder or send to a chat |
 | Del | Delete the file (to the Recycle Bin, after a question) |
 | Space | Play / pause a video |
 | , / . | Video back / forward 2 s (with Shift: 10 s) |

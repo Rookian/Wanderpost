@@ -690,7 +690,7 @@ body.in-draft #tabReleases { color: rgba(255, 255, 255, .75); }
 .stepnav .heart { color: #ff5c7a; margin-right: 6px; font-size: 15px; }
 .stepnav button.on .heart { color: #e23d5d; }
 body:not(.mode-favorites) #favBar { display: none !important; }
-body.mode-favorites :is(#listBar, #pickBar, #wholeVideo, #markIn, #markOut, #pendingInfo, #pickBtn, #sceneList .del) { display: none !important; }
+body.mode-favorites :is(#listBar, #pickBar, #wholeVideo, #markIn, #markOut, #pendingInfo, #sceneList .del) { display: none !important; }
 body.mode-favorites #sceneList .scspeed { pointer-events: none; opacity: .7; }
 
 /* ---------- animals in the picture (Compose) ---------- */
@@ -961,3 +961,12 @@ img.thumb-failed { background: #2b3f3e; }
 #chatDlg .chat-find input { flex: 1; }
 #chatDlg .chat-matches { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
 #chatDlg .chat-matches button.on { background: var(--lagoon); color: #fff; border-color: var(--lagoon); }
+
+/* Favorites: files chosen with P to copy or send */
+.tile.chosen .tthumb { box-shadow: 0 0 0 3px #e8812c, 0 10px 22px rgba(12, 53, 50, .22); }
+.tchosen { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 50%; background: #e8812c; color: #fff; display: grid; place-items: center; }
+.tchosen .icon { width: 15px; height: 15px; stroke-width: 3; }
+.fthumb.chosen { outline: 3px solid #e8812c; outline-offset: -3px; }
+.ftick.chosen { background: #e8812c; }
+#favBar .muted { font-weight: 400; }
+#favBar button:disabled { opacity: .5; }

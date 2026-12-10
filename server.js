@@ -2059,15 +2059,19 @@ const routes = {
     await setLoved(currentFolder, path.basename(file), !!body.value);
     return { ok: true };
   },
-  // Copies favorites into the folder "Favorites" inside the journey folder (made when
-  // needed), e.g. to send them elsewhere. Files there already (same name and size) are
-  // skipped; the originals stay where they are. open: shows the folder in Explorer.
+  // The folder dialog for copying favorites (Windows).
+  'POST /api/favorites/pick': async body => ({
+    folder: await pickFolder(body.start || null, 'Choose the folder to copy the files into', true),
+  }),
+  // Copies chosen favorites into a folder (dest, chosen in the folder dialog), e.g. to send
+  // them elsewhere. Files there already (same name and size) are skipped; the originals
+  // stay where they are. open: shows the folder in Explorer afterwards.
   'POST /api/favorites/copy': async body => {
     if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
-    if (!Array.isArray(body.names) || !body.names.length) throw Object.assign(new Error('No favorites to copy'), { code: 400 });
+    if (!Array.isArray(body.names) || !body.names.length) throw Object.assign(new Error('No files to copy'), { code: 400 });
     const files = body.names.map(n => fileInFolder(n, { mustExist: true }));
-    const dir = path.join(currentFolder, 'Favorites');
-    await fsp.mkdir(dir, { recursive: true });
+    const dir = await checkExportDest(body.dest);
+    if (sameFolder(dir, currentFolder)) throw Object.assign(new Error('That is the journey folder itself; choose another folder.'), { code: 400 });
     let copied = 0, skipped = 0;
     for (const f of files) {
       const to = path.join(dir, path.basename(f));

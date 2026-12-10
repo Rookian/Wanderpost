@@ -15,6 +15,7 @@ const state = {
   collapsed: new Set(), // "day:2026-07-12", saved per folder
   focus: false,      // full screen view of the selected file (Pick)
   lovedOnly: false,  // gallery shows only ♥ favorites
+  shareSel: new Set(), // Favorites view: files chosen with P to copy or send (names)
   speed: 1,          // playback speed in Pick; new scenes get it (slow motion)
   muted: false,
   showReleased: false, // Pick: also show the days before the release being made
@@ -361,7 +362,7 @@ function renderTile(it, i, released = releasedFiles()) {
   const time = it.date ? it.date.slice(11, 16) : '';
   // Soft tile: the photo with rounded corners, its time and name over the bottom edge.
   return el('div', {
-    class: `tile ${st.state}` + (i === state.sel ? ' sel' : '') + (it.grade ? ' graded' : ''), 'data-i': i,
+    class: `tile ${st.state}` + (i === state.sel ? ' sel' : '') + (it.grade ? ' graded' : '') + (isChosen(it) ? ' chosen' : ''), 'data-i': i,
     title: `${it.name}${time ? ` · ${time}` : ''}` + (st.state === 'sent' || st.state === 'released' ? `\nIn Release ${st.no}; can't be picked again` : '') + '\nDouble-click: full screen',
     onclick: () => select(i),
   },
@@ -369,7 +370,8 @@ function renderTile(it, i, released = releasedFiles()) {
     el('img', { src: thumbSrc(it), loading: 'lazy', decoding: 'async', alt: '', class: rotClass(it.rotate).trim() || null, style: mediaStyle(it) }),
     it.type === 'video' ? el('span', { class: 'tvid' }, ic('play'), it.duration ? fmtTime(it.duration).replace(/\.\d$/, '') : '') : null,
     badge,
-    st.state === 'picked' ? el('span', { class: 'ttick' }, ic('check')) : null,
+    st.state === 'picked' && !inFavorites() ? el('span', { class: 'ttick' }, ic('check')) : null,
+    isChosen(it) ? el('span', { class: 'tchosen', title: 'Chosen to copy or send (P)' }, ic('check')) : null,
     it.loved ? el('span', { class: 'theart', title: 'Favorite' }, '♥') : null,
     it.grade ? el('span', { class: 'tgrade', title: 'Colours changed (G)' }, '🎨') : null,
     el('div', { class: 'tmeta' },
@@ -1384,43 +1386,72 @@ async function deleteCurrent() {
   toast(`🗑 ${it.name} deleted (in the Recycle Bin)`);
 }
 
+// ---------- choosing favorites (P in the Favorites view) to copy or send ----------
+const inFavorites = () => state.mode === 'favorites';
+const isChosen = it => inFavorites() && state.shareSel.has(it.name);
+
+function toggleChosen() {
+  const it = current();
+  if (!it) return;
+  if (state.shareSel.has(it.name)) state.shareSel.delete(it.name); else state.shareSel.add(it.name);
+  refreshRow(state.sel);
+  renderStageTools();
+  renderFavBar();
+  if (state.focus) renderFilmstrip();
+}
+
+const chosenFiles = () => state.view.filter(it => state.shareSel.has(it.name));
+
 // ---------- favorites to a WhatsApp chat ----------
 // Favorites (the files shown in the Favorites view) go to a contact or group: you choose
 // which, type a name, WhatsApp's search shows the chats it finds, you click the right
 // one and confirm. Photos and videos go as media (WhatsApp compresses them); videos over
 // 64 MB go as files, since WhatsApp takes videos only up to that size.
 const CHAT_MEDIA_MAX = 64 * 1024 * 1024;
-const chatSend = { files: [], on: new Set(), chat: null, poll: null };
+const chatSend = { files: [], on: new Set(), chat: null, poll: null, lastDest: null };
 
 function renderFavBar() {
   const bar = $('#favBar');
   if (!bar) return;
   bar.replaceChildren();
-  if (state.mode !== 'favorites' || !state.folder) return;
+  if (!inFavorites() || !state.folder) return;
   const n = state.view.length;
   if (!n) return;
-  bar.append(el('span', {}, `${n} favorite${n === 1 ? '' : 's'}`), el('span', { class: 'grow' }),
-    el('button', { onclick: copyFavorites, title: 'Copies these favorites into the folder "Favorites" in the journey folder and opens it, e.g. to send them on Discord' }, ic('folder'), 'Copy to a folder'),
-    el('button', { onclick: openChatDlg, title: 'Send favorites to a contact or group on WhatsApp' }, ic('send'), 'Send to a chat …'));
+  const k = chosenFiles().length;
+  bar.append(el('span', {}, `${n} favorite${n === 1 ? '' : 's'}`,
+    el('span', { class: 'muted' }, k ? ` · ${k} chosen` : ' · choose files with P')),
+  k ? el('button', { class: 'linkbtn', onclick: () => { state.shareSel.clear(); renderList(); renderStageTools(); }, title: 'Unchoose all' }, 'clear') : null,
+  el('span', { class: 'grow' }),
+  el('button', { disabled: k ? null : true, onclick: copyChosen, title: 'Copy the chosen files into a folder (folder dialog), e.g. to send them on Discord' }, ic('folder'), 'Copy to a folder …'),
+  el('button', { disabled: k ? null : true, onclick: openChatDlg, title: 'Send the chosen files to a contact or group on WhatsApp' }, ic('send'), 'Send to a chat …'));
 }
 
-async function copyFavorites() {
-  const names = state.view.map(it => it.name);
+// Copy mode: the chosen files go into a folder chosen in the folder dialog.
+async function copyChosen() {
+  const names = chosenFiles().map(f => f.name);
   if (!names.length) return;
-  toast(`Copying ${names.length} favorite${names.length === 1 ? '' : 's'} …`);
+  let dest;
   try {
-    const r = await api('/api/favorites/copy', { names, open: true });
-    toast(`📁 ${r.copied} copied into the folder "Favorites"` + (r.skipped ? ` (${r.skipped} were there already)` : ''));
+    ({ folder: dest } = await api('/api/favorites/pick', { start: chatSend.lastDest || null }));
   } catch (err) {
-    toast('Could not copy: ' + err.message);
+    // No folder dialog (not Windows): the path typed in.
+    dest = prompt(`${err.message}\n\nFolder to copy the files into:`, chatSend.lastDest || '');
+  }
+  if (!dest) return;
+  toast(`Copying ${names.length} file${names.length === 1 ? '' : 's'} …`);
+  try {
+    const r = await api('/api/favorites/copy', { names, dest, open: true });
+    chatSend.lastDest = r.folder;
+    toast(`📁 ${r.copied} copied to ${r.folder}` + (r.skipped ? ` (${r.skipped} were there already)` : ''));
+  } catch (err) {
+    toast('Not copied: ' + err.message);
   }
 }
 
 function openChatDlg() {
-  chatSend.files = state.view.slice();
-  // The one shown is chosen to start with; All / None or a click changes that.
-  const cur = current();
-  chatSend.on = new Set(cur && chatSend.files.includes(cur) ? [cur.name] : []);
+  // The files chosen with P; a click in the window leaves one out.
+  chatSend.files = chosenFiles();
+  chatSend.on = new Set(chatSend.files.map(f => f.name));
   chatSend.chat = null;
   $('#chatName').value = '';
   $('#chatCaption').value = '';
@@ -1569,9 +1600,18 @@ function renderStageTools() {
   love.classList.toggle('on', !!it.loved);
   love.title = it.loved ? 'Favorite · F to remove it from your favorites' : 'Make it a favorite (F)';
   const pick = $('#pickBtn');
-  pick.hidden = it.type !== 'image';
-  pick.textContent = it.favorite ? '★ Picked' : '☆ Pick';
-  pick.classList.toggle('on', !!it.favorite);
+  if (inFavorites()) {
+    const on = state.shareSel.has(it.name);
+    pick.hidden = false;
+    pick.textContent = on ? '✓ Chosen' : '☐ Choose';
+    pick.title = 'Choose it to copy into a folder or send to a chat (P)';
+    pick.classList.toggle('on', on);
+  } else {
+    pick.hidden = it.type !== 'image';
+    pick.textContent = it.favorite ? '★ Picked' : '☆ Pick';
+    pick.title = 'Pick this photo for the release (P)';
+    pick.classList.toggle('on', !!it.favorite);
+  }
   const del = $('#deleteBtn');
   const why = deleteBlocked(it);
   del.disabled = !!why;
@@ -1690,7 +1730,7 @@ function renderFilmstrip() {
     if (isHidden(it)) continue;
     const st = fileStatus(it, released).state;
     visible.push({ i, it, st });
-    sig += `${it.name}:${st}${st === 'picked' ? pickedPosts(it) : ''}${it.loved ? 'h' : ''}${it.rotate || 0}${it.thumbT != null ? '@' + it.thumbT : ''}${Grade.gradeId(it.grade)}${cropKey(it.crop)}|`;
+    sig += `${it.name}:${st}${st === 'picked' ? pickedPosts(it) : ''}${isChosen(it) ? 'c' : ''}${it.loved ? 'h' : ''}${it.rotate || 0}${it.thumbT != null ? '@' + it.thumbT : ''}${Grade.gradeId(it.grade)}${cropKey(it.crop)}|`;
   }
   let opened = false;
   if (strip.dataset.sig !== sig || !strip.firstChild) {
@@ -1718,10 +1758,11 @@ function renderFilmstrip() {
             picked.length ? ` · ${picked.length} picked → ${nPosts} post${nPosts === 1 ? '' : 's'}` : '')),
           row));
       }
-      row.append(el('div', { class: `fthumb ${st}`, 'data-i': i, title: it.name, onclick: () => select(i) },
+      row.append(el('div', { class: `fthumb ${st}` + (isChosen(it) ? ' chosen' : ''), 'data-i': i, title: it.name, onclick: () => select(i) },
         el('img', { src: thumbSrc(it), loading: 'lazy', decoding: 'async', alt: '', class: rotClass(it.rotate).trim() || null, style: mediaStyle(it) }),
         it.type === 'video' ? el('span', { class: 'fvid' }, '▶') : null,
-        st === 'picked' ? el('span', { class: 'ftick' }, '✓') : null,
+        st === 'picked' && !inFavorites() ? el('span', { class: 'ftick' }, '✓') : null,
+        isChosen(it) ? el('span', { class: 'ftick chosen' }, '✓') : null,
         it.loved ? el('span', { class: 'fheart' }, '♥') : null,
         it.grade ? el('span', { class: 'fgrade', title: 'Colours changed' }, '🎨') : null));
     }
@@ -2259,7 +2300,7 @@ function onKey(e) {
     case 'l': case 'L': if (state.mode === 'pick') jumpToLastPicked(); break;
     case 'f': case 'F': toggleLoved(); break;
     case 'Delete': deleteCurrent(); break;
-    case 'p': case 'P': toggleFavorite(); break; // pick for the release
+    case 'p': case 'P': if (inFavorites()) toggleChosen(); else toggleFavorite(); break; // pick for the release, or choose a favorite
     case 'i': case 'I': markIn(); break;
     case 'o': case 'O': markOut(); break;
     case 'r': case 'R': rotateCurrent(e.shiftKey ? -1 : 1); break;
@@ -2322,7 +2363,7 @@ function init() {
   window.addEventListener('keydown', onKey, true);
   $('#rotLeft').addEventListener('click', () => rotateCurrent(-1));
   $('#rotRight').addEventListener('click', () => rotateCurrent(1));
-  $('#pickBtn').addEventListener('click', toggleFavorite);
+  $('#pickBtn').addEventListener('click', () => (inFavorites() ? toggleChosen() : toggleFavorite()));
   initChatDlg();
   $('#deleteBtn').addEventListener('click', deleteCurrent);
   $('#focusBtn').addEventListener('click', () => toggleFocus());
