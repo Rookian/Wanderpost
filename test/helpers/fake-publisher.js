@@ -85,6 +85,8 @@ const chatDriver = {
 
 module.exports = {
   findChats: async name => chatsOf().filter(c => c.toLowerCase().includes(String(name).toLowerCase())),
+  listChats: async () => chatsOf(),
+  inspectChats: async () => ({ fake: true }),
   sendToChat: (chat, files, opts) => real.runSendToChat(chatDriver, chat, files, opts),
   chatBatches: real.chatBatches,
   open: async () => { opened = true; },

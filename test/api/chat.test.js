@@ -40,6 +40,11 @@ test('sending to a chat', async t => {
     assert.equal((await app.api('POST', '/api/chat/find', { name: '' })).status, 400);
   });
 
+  await t.test('the chats of the WhatsApp list, for the dropdown', async () => {
+    const r = await app.api('POST', '/api/chat/list', {});
+    assert.deepEqual(r.data.chats, ['Mum', 'Travel buddies', 'Diving club']);
+  });
+
   await t.test('the files go out to the chat, with the caption', async () => {
     const r = await app.api('POST', '/api/chat/send', { chat: 'Mum', names, caption: 'Greetings from Bali' });
     assert.equal(r.status, 200);

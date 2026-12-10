@@ -33,10 +33,16 @@ test('send chosen favorites to a chat', async ({ page, app }) => {
   await expect(page.locator('#chatDlg')).toBeVisible();
   await expect(page.locator('#chatCount')).toHaveText('2 of 2 chosen');
   await expect(page.locator('#chatGo')).toBeDisabled();                    // no chat yet
+  // The dropdown lists the chats of WhatsApp's list.
+  await expect(page.locator('#chatSelect option')).toHaveText(['Choose a chat (3 recent) …', 'Mum', 'Travel buddies', 'Diving club']);
+  await page.locator('#chatSelect').selectOption('Mum');
+  await expect(page.locator('#chatGo')).toHaveText('Send 2 files to Mum');
+  // A chat can also be searched for; the search result is the one chosen then.
   await page.locator('#chatName').fill('travel');
   await page.locator('#chatName').press('Enter');
   await expect(page.locator('#chatMatches button')).toHaveText(['Travel buddies']);
   await expect(page.locator('#chatGo')).toHaveText('Send 2 files to Travel buddies');
+  await expect(page.locator('#chatSelect')).toHaveValue('Travel buddies');
   await page.locator('#chatCaption').fill('Greetings from Bali');
 
   // Cancelled at the question: nothing goes out.

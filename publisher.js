@@ -370,16 +370,24 @@ async function runPublish(driver, items, dir, { onPosted, shouldStop = () => fal
 // Found by name with WhatsApp Web's own chat search; nothing is sent until the user has
 // confirmed the exact chat name that search found.
 
-const searchBox = () => page.locator('#side [contenteditable="true"][role="textbox"], [contenteditable="true"][aria-label*="Search" i]').first();
+// WhatsApp Web changes its markup now and then: the search field has been a text field
+// and an editable div, the chat list a grid of rows; several ways are tried.
+const searchBox = () => page.locator([
+  '#side input[type="text"]', '#side [contenteditable="true"][role="textbox"]', '#side [contenteditable="true"]',
+  'input[aria-label*="Search" i]', '[contenteditable="true"][aria-label*="Search" i]',
+].join(', ')).first();
+const chatList = () => page.locator('#pane-side, [aria-label="Chat list"], [role="grid"][aria-label*="chat" i]').first();
 
 async function searchChats(name) {
   await clearDialogs();
   const box = searchBox();
+  if (!(await box.isVisible().catch(() => false))) return false;
   await box.click();
   await page.keyboard.press('Control+A');
   await page.keyboard.press('Backspace');
   await page.keyboard.insertText(name);
   await page.waitForTimeout(1500);   // the results come as you type
+  return true;
 }
 
 async function clearSearch() {
@@ -391,27 +399,70 @@ async function clearSearch() {
   }
 }
 
-// The chats (contacts and groups) whose name matches, as WhatsApp lists them: [title, …].
-async function findChats(name) {
-  await searchChats(name);
-  const titles = await page.locator('#pane-side span[title]').evaluateAll(els =>
-    els.map(e => e.getAttribute('title')).filter(Boolean));
+// The chat names in the list as shown now (newest first), once each.
+async function chatTitles() {
+  const list = chatList();
+  if (!(await list.isVisible().catch(() => false))) return [];
+  const titles = await list.evaluate(root => {
+    const rows = [...root.querySelectorAll('[role="row"], [role="listitem"]')];
+    const from = rows.length ? rows : [root];
+    const out = [];
+    for (const r of from) {
+      // The chat's name: the first span with a title in the row (later ones are snippets).
+      const t = r.querySelector('span[title]');
+      if (t && t.getAttribute('title')) out.push(t.getAttribute('title'));
+      if (!rows.length) out.push(...[...root.querySelectorAll('span[title]')].map(e => e.getAttribute('title')));
+    }
+    return out;
+  });
+  return [...new Set(titles.filter(Boolean).map(t => t.trim()))];
+}
+
+// The chats in WhatsApp's list (the most recent ones), for the dropdown.
+async function listChats() {
+  await clearDialogs();
   await clearSearch();
-  // Chat names first, once each (the list also shows message snippets with a title).
-  return [...new Set(titles)].slice(0, 8);
+  await page.waitForTimeout(300);
+  return (await chatTitles()).slice(0, 80);
+}
+
+// The chats (contacts and groups) whose name matches, as WhatsApp's search lists them.
+async function findChats(name) {
+  const searched = await searchChats(name);
+  const titles = await chatTitles();
+  if (searched) await clearSearch();
+  const q = name.toLowerCase();
+  const hits = titles.filter(t => t.toLowerCase().includes(q));
+  return (hits.length ? hits : searched ? titles : []).slice(0, 8);
+}
+
+// Development aid: what the chat list and search look like now (nothing is clicked).
+async function inspectChats() {
+  return page.evaluate(() => {
+    const desc = e => ({ tag: e.tagName.toLowerCase(), id: e.id || null, role: e.getAttribute('role'), label: e.getAttribute('aria-label'), placeholder: e.getAttribute('placeholder') || e.getAttribute('aria-placeholder') || e.getAttribute('data-placeholder'), editable: e.getAttribute('contenteditable') });
+    return {
+      side: !!document.querySelector('#side'), paneSide: !!document.querySelector('#pane-side'), main: !!document.querySelector('#main'),
+      inputs: [...document.querySelectorAll('input, [contenteditable="true"]')].slice(0, 12).map(desc),
+      grids: [...document.querySelectorAll('[role="grid"], [role="list"], [aria-label*="list" i]')].slice(0, 8).map(e => ({ ...desc(e), rows: e.querySelectorAll('[role="row"], [role="listitem"]').length })),
+      titles: [...document.querySelectorAll('span[title]')].slice(0, 15).map(e => e.getAttribute('title')),
+      buttons: [...document.querySelectorAll('[role="button"][aria-label], button[aria-label]')].slice(0, 40).map(e => e.getAttribute('aria-label')),
+      header: document.querySelector('#main header') ? document.querySelector('#main header').innerText.slice(0, 120) : null,
+    };
+  });
 }
 
 // Opens the chat with exactly this name; refuses when the open chat's header says
 // anything else, so nothing goes to the wrong person.
 async function openChat(title) {
   await searchChats(title);
-  const row = page.locator(`#pane-side span[title="${title.replace(/(["\\])/g, '\\$1')}"]`).first();
+  const row = chatList().locator(`span[title="${title.replace(/(["\\])/g, '\\$1')}"]`).first();
   await row.waitFor({ state: 'visible', timeout: 10000 }).catch(() => { throw new Error(`No chat called "${title}" was found`); });
   await row.click();
   const header = page.locator('#main header');
   await header.waitFor({ state: 'visible', timeout: 10000 });
-  const shown = await header.locator('span[title], span[dir="auto"]').first().innerText().catch(() => '');
-  if (shown.trim() !== title.trim()) throw new Error(`WhatsApp opened "${shown.trim()}" instead of "${title}"; nothing was sent`);
+  // The open chat's name heads it (with "online", members or "click here for info" below).
+  const shown = (await header.innerText().catch(() => '')).split('\n').map(x => x.trim()).filter(Boolean);
+  if (!shown.includes(title.trim())) throw new Error(`WhatsApp opened "${shown[0] || '?'}" instead of "${title}"; nothing was sent`);
 }
 
 // One batch: the files attached together, with one caption, sent with one click.
@@ -572,4 +623,4 @@ async function close() {
   page = null;
 }
 
-module.exports = { open, loginState, publish, runPublish, findChats, sendToChat, runSendToChat, chatBatches, close, findBrowser, inspectTextStatus, tryTextStatus, statusTexts, isTextStatus, lastDialogText: () => lastDialog };
+module.exports = { open, loginState, publish, runPublish, findChats, listChats, inspectChats, sendToChat, runSendToChat, chatBatches, close, findBrowser, inspectTextStatus, tryTextStatus, statusTexts, isTextStatus, lastDialogText: () => lastDialog };

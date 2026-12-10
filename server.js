@@ -2448,6 +2448,17 @@ const routes = {
     if ((await publisher.loginState()) !== 'ready') throw Object.assign(new Error('Sign in to WhatsApp Web first'), { code: 409 });
     return { chats: await publisher.findChats(name) };
   },
+  // The chats in WhatsApp's list (most recent first), for choosing one from a list.
+  'POST /api/chat/list': async () => {
+    whatsAppFree();
+    if ((await publisher.loginState()) !== 'ready') throw Object.assign(new Error('Sign in to WhatsApp Web first'), { code: 409 });
+    return { chats: await publisher.listChats() };
+  },
+  // Development aid: how WhatsApp Web's chat list and search look (nothing is clicked).
+  'POST /api/chat/inspect': async () => {
+    whatsAppFree();
+    return publisher.inspectChats();
+  },
   // Sends files of the journey to the chat with exactly this name (found with
   // /api/chat/find and confirmed by the user). Runs as a job; see /api/chat/status.
   'POST /api/chat/send': async body => {

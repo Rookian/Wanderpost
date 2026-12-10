@@ -970,3 +970,4 @@ img.thumb-failed { background: #2b3f3e; }
 .ftick.chosen { background: #e8812c; }
 #favBar .muted { font-weight: 400; }
 #favBar button:disabled { opacity: .5; }
+#chatDlg select { width: 100%; padding: 8px 10px; border-radius: 10px; }

@@ -1459,7 +1459,40 @@ function openChatDlg() {
   $('#chatStatus').textContent = '';
   renderChatFiles();
   $('#chatDlg').showModal();
-  $('#chatName').focus();
+  loadChatList();
+}
+
+// WhatsApp signed in (the window opened when needed); false when it isn't yet.
+async function whatsAppReady(say) {
+  let st = await api('/api/publish/status');
+  if (st.login === 'ready') return true;
+  say('Opening WhatsApp Web … sign in there if it asks (QR code), then try again.');
+  await api('/api/publish/open', {});
+  st = await api('/api/publish/status');
+  return st.login === 'ready';
+}
+
+// The dropdown: the chats in WhatsApp's list, most recent first.
+async function loadChatList() {
+  const sel = $('#chatSelect');
+  const say = t => sel.replaceChildren(el('option', { value: '' }, t));
+  say('Loading your chats from WhatsApp …');
+  try {
+    if (!(await whatsAppReady(say))) return;
+    const { chats } = await api('/api/chat/list', {});
+    if (!chats.length) { say('No chats found in WhatsApp; search for one below'); return; }
+    sel.replaceChildren(el('option', { value: '' }, `Choose a chat (${chats.length} recent) …`), ...chats.map(c => el('option', { value: c }, c)));
+  } catch (err) {
+    say('Could not load the chats: ' + err.message);
+  }
+}
+
+function setChat(c) {
+  chatSend.chat = c || null;
+  for (const b of $('#chatMatches').querySelectorAll('button')) b.classList.toggle('on', b.textContent === c);
+  const sel = $('#chatSelect');
+  if (c && [...sel.options].some(o => o.value === c)) sel.value = c; else if (!c || sel.value !== c) sel.value = '';
+  renderChatGo();
 }
 
 function renderChatFiles() {
@@ -1487,23 +1520,15 @@ function renderChatGo() {
 async function findChat() {
   const name = $('#chatName').value.trim();
   if (!name) return;
-  chatSend.chat = null;
-  renderChatGo();
+  setChat(null);
   const box = $('#chatMatches');
   box.replaceChildren(el('span', { class: 'muted' }, 'Searching WhatsApp …'));
   try {
-    let st = await api('/api/publish/status');
-    if (st.login !== 'ready') {
-      box.replaceChildren(el('span', { class: 'muted' }, 'Opening WhatsApp Web … sign in there if it asks (QR code), then search again.'));
-      await api('/api/publish/open', {});
-      st = await api('/api/publish/status');
-      if (st.login !== 'ready') return;
-    }
+    if (!(await whatsAppReady(t => box.replaceChildren(el('span', { class: 'muted' }, t))))) return;
     const { chats } = await api('/api/chat/find', { name });
     if (!chats.length) { box.replaceChildren(el('span', { class: 'muted' }, `WhatsApp finds no chat called "${name}".`)); return; }
-    const pick = c => { chatSend.chat = c; for (const b of box.querySelectorAll('button')) b.classList.toggle('on', b.textContent === c); renderChatGo(); };
-    box.replaceChildren(el('span', { class: 'muted' }, 'Which one?'), ...chats.map(c => el('button', { onclick: () => pick(c) }, c)));
-    if (chats.length === 1) pick(chats[0]);
+    box.replaceChildren(el('span', { class: 'muted' }, 'Which one?'), ...chats.map(c => el('button', { onclick: () => setChat(c) }, c)));
+    if (chats.length === 1) setChat(chats[0]);
   } catch (err) {
     box.replaceChildren(el('span', { class: 'warn' }, err.message));
   }
@@ -1542,6 +1567,7 @@ function initChatDlg() {
   $('#chatAll').addEventListener('click', () => { chatSend.on = new Set(chatSend.files.map(f => f.name)); renderChatFiles(); });
   $('#chatNone').addEventListener('click', () => { chatSend.on.clear(); renderChatFiles(); });
   $('#chatFind').addEventListener('click', findChat);
+  $('#chatSelect').addEventListener('change', ev => { $('#chatMatches').replaceChildren(); setChat(ev.target.value); });
   $('#chatName').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); findChat(); } });
   $('#chatGo').addEventListener('click', sendToChat);
   $('#chatClose').addEventListener('click', () => $('#chatDlg').close());
