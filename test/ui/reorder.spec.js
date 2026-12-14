@@ -138,3 +138,27 @@ test('against moving by accident: a shaky click only selects, and every move can
   await page.keyboard.press('Control+z');
   await expect.poll(() => order(page)).toEqual(start);
 });
+
+test("the draft's heading stays on top while scrolling", async ({ page, app }) => {
+  await page.setViewportSize({ width: 1400, height: 600 });
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'New release' }).click();
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('p');
+    await page.keyboard.press('ArrowDown');
+  }
+  await page.locator('#tabArrange').click();
+  const head = page.locator('#gallery .gsec-new > .gsec-head');
+  const gallery = page.locator('#gallery');
+  await gallery.evaluate(g => { g.scrollTop = 250; });
+  await page.waitForTimeout(200);
+  expect(await gallery.evaluate(g => g.scrollTop)).toBeGreaterThan(200);
+  const g = await gallery.boundingBox();
+  const h = await head.boundingBox();
+  expect(Math.abs(h.y - g.y)).toBeLessThan(2);
+  // Its buttons are reachable there, above the posts.
+  const b = await head.locator('button', { hasText: 'Review & publish' }).boundingBox();
+  expect(b.y).toBeGreaterThanOrEqual(g.y);
+  const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('.gsec-head') !== null, [b.x + b.width / 2, b.y + b.height / 2]);
+  expect(top).toBe(true);
+});

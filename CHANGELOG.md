@@ -7,6 +7,8 @@ listed by date rather than by version number. The project started in October 202
 ## 2026-12-14
 
 ### Added
+- Compose: the draft's heading with its buttons (Collage, Map summary, Day intros,
+  Review & publish) stays on top while scrolling.
 - In Compose, **P** unpicks the post shown too (like U), as it picks in Pick.
 - **🗺 Day intros for all days** in Compose: one click adds a day intro in front of every day
   that has none yet.
