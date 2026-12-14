@@ -4,6 +4,18 @@ User-visible changes, newest first. Wanderpost is used from the repository, so c
 listed by date rather than by version number. The project started in October 2026 as
 "MediaPicker"; the history before 1 November 2026 is in the first commit.
 
+## 2026-12-14
+
+### Fixed
+- The page reloaded "for a new version" now and then without one: Windows reports page
+  files as changed when a virus scanner or indexer only reads them. It now reloads only when
+  a file really changed.
+- After a reload for a new version, Wanderpost comes back where you were: the same view and
+  file, in full screen if you were (the browser's full screen returns with the first click
+  or key), a video at the same time.
+- A question in full screen (e.g. "Delete …?") no longer ends full screen.
+- Unexpected stops of the server are also written to `wanderpost.log`.
+
 ## 2026-12-10
 
 ### Added

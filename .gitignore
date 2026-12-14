@@ -19,3 +19,4 @@ node_modules/
 # test output
 test-results/
 playwright-report/
+wanderpost.log

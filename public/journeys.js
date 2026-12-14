@@ -70,6 +70,7 @@ async function openJourney(id) {
     await loadJourneys();
     await loadItems();
     setMode(lastStep(), true);
+    resumeAfterReload();   // after a reload for a new version: back where you were
   } catch (err) {
     toast(err.message);
     showJourneys();

@@ -2708,14 +2708,32 @@ const BOOT_ID = crypto.randomBytes(4).toString('hex');
 let pageVersion = 0;
 let restartWanted = false, restarting = false;
 
+// The page's files with their size and time of change.
+function publicSignature() {
+  try {
+    return fs.readdirSync(PUBLIC_DIR).sort().map(n => {
+      const st = fs.statSync(path.join(PUBLIC_DIR, n));
+      return `${n}:${st.size}:${st.mtimeMs}`;
+    }).join('|');
+  } catch {
+    return '';
+  }
+}
+
 function watchApp() {
   let pageTimer, serverTimer;
   const wantRestart = () => { clearTimeout(serverTimer); serverTimer = setTimeout(() => { restartWanted = true; }, 800); };
   try {
+    // Windows also reports a file as changed when it was only read or scanned (virus
+    // scanner, indexer): the page reloads only when a file's size or time really changed.
+    let pageSig = publicSignature();
     fs.watch(PUBLIC_DIR, (event, name) => {
       if (['grade.js', 'textsplit.js'].includes(String(name || ''))) wantRestart(); // the server and publisher use them too
       clearTimeout(pageTimer);
-      pageTimer = setTimeout(() => { pageVersion++; }, 500);
+      pageTimer = setTimeout(() => {
+        const sig = publicSignature();
+        if (sig !== pageSig) { pageSig = sig; pageVersion++; }
+      }, 500);
     });
     fs.watch(APP_DIR, (event, name) => { if (['server.js', 'publisher.js'].includes(String(name || ''))) wantRestart(); });
     fs.watch(path.join(APP_DIR, 'lib'), (event, name) => { if (String(name || '').endsWith('.js')) wantRestart(); });
@@ -2782,6 +2800,8 @@ function supervise() {
       if (crashes > 5) { console.error('Wanderpost keeps stopping right after the start; giving up. See the messages above.'); process.exit(code == null ? 1 : code); }
       const wait = Math.min(60, 2 ** (crashes - 1));
       console.error(`Wanderpost stopped unexpectedly (code ${code}); starting again in ${wait} s …`);
+      // Kept in a file too: the window with these messages may be closed by then.
+      fs.appendFile(path.join(APP_DIR, 'wanderpost.log'), `${new Date().toISOString()} stopped unexpectedly (code ${code}, signal ${signal}); restart in ${wait} s\n`, () => {});
       setTimeout(() => start(true), wait * 1000);
     });
   };

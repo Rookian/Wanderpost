@@ -189,3 +189,16 @@ test('a WANDERPOST_HOME that does not exist yet is created', async t => {
   t.after(() => app.stop());
   assert.ok(fs.existsSync(path.join(app.home, 'settings.json')), 'the journey was saved');
 });
+
+test('a page file only read (not changed) does not reload the page', async t => {
+  const app = await startServer();
+  t.after(() => app.stop());
+  const version = async () => (await app.api('GET', '/api/folder-version')).data.app;
+  const before = await version();
+  // What a virus scanner or indexer does: the file is opened, its access time changes.
+  const file = path.join(__dirname, '..', '..', 'public', 'icons.js');
+  const st = fs.statSync(file);
+  fs.utimesSync(file, new Date(), st.mtime);
+  await new Promise(r => setTimeout(r, 1500));
+  assert.equal(await version(), before);
+});

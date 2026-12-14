@@ -2168,7 +2168,79 @@ async function reloadForUpdate() {
   $('#updateNote').hidden = true;
   toast('New version: reloading …');
   try { await flushPosts(); await flushView(); } catch { /* reload anyway */ }
+  rememberResume();
   location.reload();
+}
+
+// ---------- carrying on after a reload ----------
+// A reload for a new version comes back where you were: the same view and file, in
+// full screen if you were (the browser's own full screen comes back with the first
+// click or key, since a page may only ask for it then), a video at the same time.
+const RESUME_KEY = 'wanderpost-resume';
+
+function rememberResume() {
+  const v = video();
+  const it = current();
+  try {
+    sessionStorage.setItem(RESUME_KEY, JSON.stringify({
+      mode: state.mode, back: state.returnMode || null, focus: !!state.focus, file: it ? it.name : null,
+      t: v && it && it.type === 'video' ? v.currentTime : null, at: Date.now(),
+    }));
+  } catch { /* storage unavailable: start as usual */ }
+}
+
+function resumeAfterReload() {
+  let r = null;
+  try { r = JSON.parse(sessionStorage.getItem(RESUME_KEY) || 'null'); sessionStorage.removeItem(RESUME_KEY); } catch { /* none */ }
+  if (!r || Date.now() - r.at > 60000) return;
+  const views = ['pick', 'favorites', 'arrange', 'releases'];
+  // A file opened from Compose (its own full screen view): Compose, and the file again.
+  if (r.mode === 'browse') {
+    if (views.includes(r.back)) setMode(r.back, true);
+    const it = r.file && state.items.find(x => x.name === r.file);
+    if (it && r.focus) openInFocus(it, r.t || 0);
+  } else {
+    if (views.includes(r.mode) && r.mode !== state.mode) setMode(r.mode, true);
+    const i = r.file ? state.view.findIndex(it => it.name === r.file) : -1;
+    if (i >= 0) select(i);
+    if (r.focus && inPickView() && current()) toggleFocus(true);
+  }
+  if (state.focus) {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      const again = () => {
+        if (state.focus && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      };
+      window.addEventListener('pointerdown', again, { once: true, capture: true });
+      window.addEventListener('keydown', again, { once: true, capture: true });
+    }
+  }
+  const v = video();
+  if (r.t != null && v) {
+    const go = () => { v.currentTime = r.t; };
+    if (v.readyState >= 1) go(); else v.addEventListener('loadedmetadata', go, { once: true });
+  }
+}
+
+// ---------- questions in full screen ----------
+// A question (confirm, prompt, alert) ends the browser's full screen; full screen view
+// stays and the browser's full screen comes back after the answer.
+let askingInFocus = false;
+for (const name of ['confirm', 'prompt', 'alert']) {
+  const native = window[name].bind(window);
+  window[name] = (...args) => {
+    const keep = state.focus;
+    askingInFocus = keep;
+    try {
+      return native(...args);
+    } finally {
+      if (keep) {
+        setTimeout(() => { askingInFocus = false; }, 500);
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* the overlay works without it */ });
+        }
+      }
+    }
+  };
 }
 
 async function checkFolder() {
@@ -2414,7 +2486,7 @@ function init() {
     const fs = document.fullscreenElement;
     // A bare video in the browser's full screen hides timeline and scenes: use ours.
     if (fs && fs.tagName === 'VIDEO' && inPickView()) { document.exitFullscreen().catch(() => {}); toggleFocus(true); return; }
-    if (!fs && state.focus) toggleFocus(false);
+    if (!fs && state.focus && !askingInFocus) toggleFocus(false);
     // Esc ended the viewer's full screen: close the viewer too.
     if (!fs && viewerOwnsFullscreen && $('#viewer-dlg').open) closeViewer();
   });
@@ -2443,6 +2515,7 @@ function init() {
       setMode(savedStep);
       state.keepPlace = false;
     }
+    resumeAfterReload();   // after a reload for a new version: back where you were
   }).catch(err => toast(err.message));
   api('/api/state').then(s => {
     state.mapPageUrl = s.mapPageUrl || null;
