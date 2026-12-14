@@ -30,3 +30,36 @@ test('day intros for all days, each in front of its day', async ({ page, app }) 
   await all.click();
   await expect(page.locator('#toast')).toContainText('Every day has its intro already');
 });
+
+test('a day intro after a text post whose photo was unpicked lands in front of its day', async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'New release' }).click();
+  for (let i = 0; i < 4; i++) {          // a, b, c of Mon 9 Mar; d of Tue 10 Mar
+    await page.keyboard.press('p');
+    await page.keyboard.press('ArrowDown');
+  }
+  await page.locator('#tabArrange').click();
+  const keysNow = () => page.locator('#gallery .gsec-new .card[data-key]').evaluateAll(cs => cs.map(c => c.dataset.key));
+  const [a, b, c, d] = await keysNow();
+  const card = k => page.locator(`#gallery .gsec-new .card[data-key="${k}"]`);
+  // Rearranged once (the order is kept from then on): b and back.
+  await card(b).click();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect(await keysNow()).toEqual([a, b, c, d]);
+  // A text post after c, then c unpicked: the text's photo is gone.
+  await card(c).locator('button', { hasText: 'Text after' }).click();
+  await page.locator('#pText').fill('Evening');
+  await card(c).click();
+  await page.keyboard.press('p');
+  const withText = await keysNow();
+  expect(withText).toHaveLength(4);
+  const text = withText[2];
+  expect(text).toMatch(/^txt:/);
+  // Tuesday's intro: right in front of d, not at the start.
+  await page.locator('#gallery .gsec-new .gday', { hasText: /Tue/i }).locator('button', { hasText: 'Day intro' }).click();
+  const after = await keysNow();
+  const intro = after.find(k => k.startsWith('txt:') && k !== text);
+  expect(after.indexOf(intro)).toBe(after.indexOf(d) - 1);
+  expect(after[0]).toBe(a);
+});

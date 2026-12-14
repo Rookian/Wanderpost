@@ -6,6 +6,11 @@ listed by date rather than by version number. The project started in October 202
 
 ## 2026-12-14
 
+### Fixed (later)
+- A day intro (or any text post) added right after a text post whose photo had been
+  unpicked or put into a collage landed at the very start once posts had been rearranged.
+  New text posts now go exactly after the post they were added after.
+
 ### Added
 - Compose: the draft's heading with its buttons (Collage, Map summary, Day intros,
   Review & publish) stays on top while scrolling.

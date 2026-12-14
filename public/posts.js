@@ -1010,7 +1010,11 @@ function newSection() {
     if (!list.length) {
       grid.append(el('div', { class: 'gempty' }, 'Nothing picked yet. Pick photos (P) and scenes (I / O) for this release in Pick.'));
     }
-    grid.append(slotCard('＋ Text at the beginning', () => insertTextPost(null, 0)));
+    grid.append(slotCard('＋ Text at the beginning', () => {
+      // In front of the release's first post (after the posts of earlier releases).
+      const i = posts.entries.findIndex(isNew);
+      insertTextPost(null, 0, {}, i > 0 ? posts.entries[i - 1].key : null);
+    }));
     const numbers = new Map();
     list.filter(e => !e.removed).forEach((e, i) => numbers.set(e.key, i + 1));
     // Sections: a day, or posts out of time order (no date; only their numbers count).
@@ -1040,7 +1044,10 @@ function newSection() {
       }
       grid.append(renderCard(e, numbers.get(e.key)));
     });
-    if (list.length) grid.append(slotCard('＋ Text at the end', () => insertTextPost(lastAnchor(), posts.data.texts.length)));
+    if (list.length) grid.append(slotCard('＋ Text at the end', () => {
+      const last = posts.entries[posts.entries.length - 1];
+      insertTextPost(lastAnchor(), posts.data.texts.length, {}, last ? last.key : null);
+    }));
   });
 }
 
@@ -1571,15 +1578,25 @@ function lastAnchor() {
 }
 
 // extra: more fields for the new text post, e.g. a day intro.
-function insertTextPost(afterKey, index, extra = {}) {
+// place: the post it comes right after as shown (also a text post), or null for the
+// very beginning; it decides the place when posts were rearranged (data.order).
+function insertTextPost(afterKey, index, extra = {}, place = afterKey) {
   if (!state.folder) { toast('Choose a journey first'); return; }
   const anchor = posts.entries.find(e => e.key === afterKey);
+  const before = place ? posts.entries.find(e => e.key === place) : null;
   const t = {
-    id: newPostId(), after: afterKey, at: anchor ? anchor.time : '', text: '', caption: '',
+    // at: when the anchor is gone later, the text stays after the post of that time.
+    id: newPostId(), after: afterKey, at: (anchor || before || {}).time || '', text: '', caption: '',
     bg: BG_COLORS[posts.data.texts.length % BG_COLORS.length],
     ...extra,
   };
   posts.data.texts.splice(index, 0, t);
+  // Rearranged: right after the post it was added after, not somewhere by its time
+  // (a text whose anchor was gone landed at the very start).
+  if (Array.isArray(posts.data.order)) {
+    const k = place ? posts.data.order.indexOf(place) : -1;
+    posts.data.order.splice(k + 1, 0, `txt:${t.id}`);
+  }
   buildEntries();
   posts.selKey = `txt:${t.id}`;
   renderGallery();
@@ -1593,10 +1610,10 @@ function insertTextPost(afterKey, index, extra = {}) {
 // After a text post: right after that text post, with the same anchor.
 function insertTextAfter(e, extra) {
   if (e.kind === 'text') {
-    insertTextPost(e.cfg.after || null, posts.data.texts.indexOf(e.cfg) + 1, extra);
+    insertTextPost(e.cfg.after || null, posts.data.texts.indexOf(e.cfg) + 1, extra, e.key);
   } else {
     const first = posts.data.texts.findIndex(t => t.after === e.key);
-    insertTextPost(e.key, first >= 0 ? first : posts.data.texts.length, extra);
+    insertTextPost(e.key, first >= 0 ? first : posts.data.texts.length, extra, e.key);
   }
 }
 
@@ -1605,7 +1622,7 @@ function insertTextBefore(e, extra) {
   const i = posts.entries.indexOf(e);
   const prev = posts.entries[i - 1];
   if (prev) insertTextAfter(prev, extra);
-  else insertTextPost(null, 0, extra);
+  else insertTextPost(null, 0, extra, null);
 }
 
 const introFor = day => posts.data.texts.find(t => t.intro && t.intro.day === day);
