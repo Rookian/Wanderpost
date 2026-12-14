@@ -162,6 +162,8 @@ Click a post to edit it on the right.
   opens Google Maps, several open the [day map page](map/README.md). For a day without
   locations, type a place or leave the location out. Spots can be left out of the map one by
   one.
+- **🗺 Day intros for all days:** a day intro in front of every day of the release that has
+  none yet, in one go (days whose intro is in an earlier release continue without a new one).
 - **🗺 Map summary:** opens the release: it goes in front of the release's first post and
   shows a map of all its spots, with a text that names the time frame until you write your
   own. On the right you can switch to a week or a time frame of your choice, and untick spots

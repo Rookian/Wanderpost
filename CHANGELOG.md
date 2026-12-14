@@ -6,6 +6,10 @@ listed by date rather than by version number. The project started in October 202
 
 ## 2026-12-14
 
+### Added
+- **🗺 Day intros for all days** in Compose: one click adds a day intro in front of every day
+  that has none yet.
+
 ### Fixed
 - The page reloaded "for a new version" now and then without one: Windows reports page
   files as changed when a virus scanner or indexer only reads them. It now reloads only when

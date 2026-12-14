@@ -1001,6 +1001,7 @@ function newSection() {
     el('span', { class: 'grow' }),
     el('button', { onclick: () => openCollage(), title: 'Put two to four photos of this release together as one post' }, '▦ Collage'),
     el('button', { onclick: addMapSummary, title: 'A map at the start of the release: its spots, or a week or time frame of your choice' }, '🗺 Map summary'),
+    el('button', { onclick: addAllDayIntros, title: 'A day intro (date and map of the day) in front of every day that has none yet' }, '🗺 Day intros for all days'),
     el('button', {
       class: 'primary', disabled: n ? null : '', onclick: openPostsExport,
       title: 'A last look, then everything goes to your WhatsApp Status',
@@ -1825,6 +1826,29 @@ function renderSpots(e) {
 function addDayIntro(first, day) {
   if (introFor(day)) { selectEntry(`txt:${introFor(day).id}`); return; }
   insertTextBefore(first, { intro: { day }, text: germanDay(day), bg: INTRO_BG });
+}
+
+// Day intros for every day of the release that has none yet, each in front of the
+// first post of its day (like "＋ Day intro" on each day's header). Days whose intro is
+// in an earlier release are left out ("continues"), and posts out of time order too.
+function addAllDayIntros() {
+  if (!hasDraft()) { toast('Start a new release first (＋ New release)'); return; }
+  const firstOfDay = () => {
+    const seen = new Map();
+    for (const e of visibleEntries().filter(isNew)) {
+      if (e.moved || e.removed) continue;
+      const day = postDay(e);
+      if (day && !seen.has(day)) seen.set(day, e);
+    }
+    return seen;
+  };
+  const days = [...firstOfDay().keys()].filter(day => !introFor(day));
+  if (!days.length) { toast('Every day has its intro already'); return; }
+  for (const day of days) {
+    const first = firstOfDay().get(day);   // anew: the order changes with each intro
+    if (first) insertTextBefore(first, { intro: { day }, text: germanDay(day), bg: INTRO_BG });
+  }
+  toast(`🗺 ${days.length} day intro${days.length === 1 ? '' : 's'} added`);
 }
 
 // ---------- location ----------
