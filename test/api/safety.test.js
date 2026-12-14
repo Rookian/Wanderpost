@@ -195,10 +195,10 @@ test('a page file only read (not changed) does not reload the page', async t => 
   t.after(() => app.stop());
   const version = async () => (await app.api('GET', '/api/folder-version')).data.app;
   const before = await version();
-  // What a virus scanner or indexer does: the file is opened, its access time changes.
+  // What a virus scanner or indexer does: Windows reports the file as changed though its
+  // content and time stay (here: its attributes are set to what they are).
   const file = path.join(__dirname, '..', '..', 'public', 'icons.js');
-  const st = fs.statSync(file);
-  fs.utimesSync(file, new Date(), st.mtime);
+  fs.chmodSync(file, fs.statSync(file).mode);
   await new Promise(r => setTimeout(r, 1500));
   assert.equal(await version(), before);
 });
