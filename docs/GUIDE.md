@@ -184,7 +184,7 @@ Click a post to edit it on the right.
   moment (it grows a little) or move clearly; a quick click only selects. Every move can be
   undone: **Undo** in the message, or **Ctrl+Z**. New
   picks slot in by time.
-- **☆ Unpick** (or **U**): the photo or scene leaves the release altogether, as if it had never
+- **☆ Unpick** (or **P** / **U**, as P picks in Pick): the photo or scene leaves the release altogether, as if it had never
   been picked (a scene's start and end are forgotten, after a question). **✕ Remove post**
   (**Del**) instead keeps it as "Left out", so it can be restored.
 - **Out of time order:** posts can be grouped by topic instead of time (e.g. all hotel

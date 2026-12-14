@@ -3490,7 +3490,8 @@ function onPostsKey(e) {
     case 'ArrowLeft': case 'ArrowUp': if (e.shiftKey) stepPost(-1); else stepEntry(-1); break;
     case ' ': togglePostPlay(); break;
     case 'Delete': toggleRemoved(); break;
-    case 'u': case 'U': unpickEntry(); break;
+    // P picks in Pick, so in Compose it takes the pick back (like U).
+    case 'u': case 'U': case 'p': case 'P': unpickEntry(); break;
     default: handled = false;
   }
   if (handled) {

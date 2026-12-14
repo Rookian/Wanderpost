@@ -22,9 +22,9 @@ test('unpick a post in Compose', async ({ page, app }) => {
   await expect(cards).toHaveCount(1);
   await expect(page.locator('#toast')).toContainText('unpicked');
   await expect.poll(() => JSON.stringify(favorites(app.trip))).not.toContain(first.replace(/^img:/, ''));
-  // With the key too.
+  // With P too, as in Pick (and U).
   await cards.first().click();
-  await page.keyboard.press('u');
+  await page.keyboard.press('p');
   await expect(cards).toHaveCount(0);
   await page.locator('#tabPick').click();
   await expect(page.getByText(/Picking for Release 1 · 0 posts/)).toBeVisible();
