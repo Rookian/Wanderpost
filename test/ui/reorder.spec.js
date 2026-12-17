@@ -128,11 +128,21 @@ test('against moving by accident: a shaky click only selects, and every move can
   const [a, b, c] = start;
 
   // A quick click that slips 12 px: no drag, the post is only selected.
-  const box = await stableBox(card(c));
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 - 12, box.y + box.height / 2, { steps: 2 });
-  await page.mouse.up();
+  // Sent in one go in the page: on a busy machine, separate mouse steps can take longer
+  // than the hold time, and a held press that slips is meant to lift the card.
+  await stableBox(card(c));
+  await card(c).evaluate(el => {
+    const r = el.getBoundingClientRect();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const o = (cx, extra = {}) => ({ bubbles: true, cancelable: true, composed: true, clientX: cx, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, ...extra });
+    el.dispatchEvent(new PointerEvent('pointerdown', o(x, { buttons: 1 })));
+    el.dispatchEvent(new MouseEvent('mousedown', o(x, { buttons: 1 })));
+    el.dispatchEvent(new PointerEvent('pointermove', o(x - 6, { buttons: 1 })));
+    el.dispatchEvent(new PointerEvent('pointermove', o(x - 12, { buttons: 1 })));
+    el.dispatchEvent(new PointerEvent('pointerup', o(x - 12)));
+    el.dispatchEvent(new MouseEvent('mouseup', o(x - 12)));
+    el.dispatchEvent(new MouseEvent('click', o(x - 12)));
+  });
   await expect(page.locator('#gallery.reordering')).toHaveCount(0);
   await expect(card(c)).toHaveClass(/\bsel\b/);
   expect(await order(page)).toEqual(start);
