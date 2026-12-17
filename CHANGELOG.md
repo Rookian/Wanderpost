@@ -7,7 +7,7 @@ listed by date rather than by version number. The project started in October 202
 ## 2026-12-17
 
 ### Added
-- **🌍 Journey summary** in Compose: the main places of the whole journey numbered on one
+- **🌍 Journey summary** in the release's bar (Pick), a post at the start of the release: the main places of the whole journey numbered on one
   map and joined in their order, with names you can change and a caption written from the
   route.
 

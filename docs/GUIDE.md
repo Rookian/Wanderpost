@@ -162,7 +162,8 @@ Click a post to edit it on the right.
   opens Google Maps, several open the [day map page](map/README.md). For a day without
   locations, type a place or leave the location out. Spots can be left out of the map one by
   one.
-- **🌍 Journey summary:** the whole journey on one map: its main places, numbered in the order
+- **🌍 Journey summary** (in the release's bar, next to Release start): a post at the start
+  of the release, also with nothing picked yet, showing the whole journey on one map: its main places, numbered in the order
   you were there and joined by a line (nearby spots, day trips and stopovers count to the
   place around them). On the right the places are listed with their days; untick one to
   leave it off, or change its name. **✍ Write the caption from the route** writes e.g.

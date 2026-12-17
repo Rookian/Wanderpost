@@ -404,6 +404,7 @@ function renderPickBar() {
       ` · ${n} post${n === 1 ? '' : 's'}${files ? ` from ${files} file${files === 1 ? '' : 's'}` : ''}`),
       el('span', { class: 'grow' }),
       el('button', { onclick: jumpToNewDays, title: 'Jump to the first day of this release (B)' }, 'Release start'),
+      el('button', { onclick: addJourneySummary, title: 'A post at the start of this release: the main places of the whole journey on one map, numbered in their order, with a caption from the route' }, '🌍 Journey summary'),
       el('button', { onclick: jumpToLastPicked, title: 'Jump to the last file you picked for this release (L)' }, 'Last picked'),
       el('button', { onclick: () => setMode('arrange'), title: 'Step 2: captions, text posts, day intros, order' }, 'Next: Compose', ic('next')));
   } else {

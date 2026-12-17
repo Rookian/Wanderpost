@@ -1023,7 +1023,6 @@ function newSection() {
     el('button', { onclick: () => openCollage(), title: 'Put two to four photos of this release together as one post' }, '▦ Collage'),
     el('button', { onclick: addMapSummary, title: 'A map at the start of the release: its spots, or a week or time frame of your choice' }, '🗺 Map summary'),
     el('button', { onclick: addAllDayIntros, title: 'A day intro (date and map of the day) in front of every day that has none yet' }, '🗺 Day intros for all days'),
-    el('button', { onclick: addJourneySummary, title: 'The main places of the whole journey on one map, numbered in their order, with a caption from the route' }, '🌍 Journey summary'),
     el('button', {
       class: 'primary', disabled: n ? null : '', onclick: openPostsExport,
       title: 'A last look, then everything goes to your WhatsApp Status',
@@ -1777,11 +1776,15 @@ function addMapSummary() {
 // order they were visited, at the start of the release.
 function addJourneySummary() {
   if (!state.folder || !hasDraft()) { toast('Start a new release first (＋ New release)'); return; }
-  const list = visibleEntries().filter(e => isNew(e) && !e.removed);
-  if (!list.length) { toast('Pick photos or scenes for this release first'); return; }
   if (!journeyPins().length) { toast('No photo or video of this journey has a location'); return; }
-  insertTextBefore(list[0], { mapsum: { scope: 'journey' }, text: '', bg: INTRO_BG });
-  toast('Journey summary added at the start. Its places and a caption are on the right.');
+  // A post of this release like any other, at its start; it needs no picked photo, as
+  // its map comes from all files of the journey. Its editor is in Compose.
+  if (state.mode !== 'arrange') setMode('arrange');
+  const list = visibleEntries().filter(e => isNew(e) && !e.removed);
+  const extra = { mapsum: { scope: 'journey' }, text: '', bg: INTRO_BG };
+  if (list.length) insertTextBefore(list[0], extra);
+  else insertTextPost(null, 0, extra, null);
+  toast('Journey summary added at the start of this release. Its places and a caption are on the right.');
 }
 
 // The name of a main place: the one you gave it, else the town from the place lookup.
