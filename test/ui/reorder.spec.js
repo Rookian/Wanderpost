@@ -5,6 +5,19 @@ const { test, expect } = require('./fixtures');
 
 const order = page => page.locator('#gallery .gsec-new .card[data-key]').evaluateAll(cs => cs.map(c => c.dataset.key));
 
+// The box of a card once the page has stopped laying it out (thumbnails and a late
+// render can still move it right after switching tabs).
+async function stableBox(loc) {
+  let last = null;
+  for (let i = 0; i < 40; i++) {
+    const b = await loc.boundingBox();
+    if (b && last && b.x === last.x && b.y === last.y && b.width === last.width) return b;
+    last = b;
+    await loc.page().waitForTimeout(100);
+  }
+  return last;
+}
+
 async function drag(page, from, to, { at = 'center' } = {}) {
   await from.scrollIntoViewIfNeeded();
   const a = await from.boundingBox();
@@ -115,7 +128,7 @@ test('against moving by accident: a shaky click only selects, and every move can
   const [a, b, c] = start;
 
   // A quick click that slips 12 px: no drag, the post is only selected.
-  const box = await card(c).boundingBox();
+  const box = await stableBox(card(c));
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 - 12, box.y + box.height / 2, { steps: 2 });

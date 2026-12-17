@@ -2525,4 +2525,6 @@ function init() {
   }).catch(() => {});
 }
 
-init();
+// Once every script of the page has run (a reply arriving while a later script still
+// loads would otherwise find its functions missing); app, posts, journeys in this order.
+document.addEventListener('DOMContentLoaded', init);

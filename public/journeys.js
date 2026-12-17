@@ -205,4 +205,4 @@ function initJourneys() {
   }).catch(err => toast(err.message));
 }
 
-initJourneys();
+document.addEventListener('DOMContentLoaded', initJourneys);
