@@ -499,6 +499,7 @@ function mapsumText(t) {
   const days = mapsumDays(t);
   const range = dayRangeDe(days[0], days[days.length - 1]);
   if (t.mapsum.scope === 'release') return range ? `Rückblick\n${range}` : 'Rückblick';
+  if (t.mapsum.scope === 'journey') return range ? `Die Reise\n${range}` : 'Die Reise';
   return t.mapsum.week ? `Die Woche\n${range}` : range;
 }
 
@@ -525,6 +526,7 @@ function autoDayPins(day) {
 // it went out with (fixed when its file was made).
 function mapsumDays(t) {
   const m = t.mapsum;
+  if (m.scope === 'journey') return journeyDays();
   if (m.scope === 'release') {
     if (m.fixed && t.id && !isNew({ key: `txt:${t.id}` })) return m.fixed.days || [];
     return [...new Set(releaseList().filter(e => e.kind === 'media').map(postDay).filter(Boolean))].sort();
@@ -532,12 +534,30 @@ function mapsumDays(t) {
   return daysBetween(m.from, m.to || m.from);
 }
 
+// The main places of the whole journey (all its photos and videos with a location),
+// numbered in their order: { lat, lon, stop: { from, to, days, count }, it: a file of it }.
+let journeyMemo = null;
+function journeyPins() {
+  const withGeo = state.items.filter(it => it.geo && it.date);
+  const sig = `${state.folder}|${withGeo.length}|${withGeo.length ? withGeo[withGeo.length - 1].name : ''}`;
+  if (journeyMemo && journeyMemo.sig === sig) return journeyMemo.pins;
+  const stops = Rules.journeyStops(withGeo.map(it => ({ lat: it.geo.lat, lon: it.geo.lon, t: it.date })));
+  const pins = stops.map(st => ({
+    lat: st.lat, lon: st.lon, stop: st,
+    it: withGeo.find(it => (it.date || '').slice(0, 10) === st.from && Rules.kmBetween(it.geo, st) < 40) || null,
+  }));
+  journeyMemo = { sig, pins };
+  return pins;
+}
+
 // The pins of a day intro or map summary (t: its stored settings). all: also the
 // spots that were left out.
 function pinsOf(t, { all = false } = {}) {
   if (!t) return [];
   let pins = [];
-  if (t.mapsum) {
+  if (t.mapsum && t.mapsum.scope === 'journey') {
+    pins = journeyPins();
+  } else if (t.mapsum) {
     pins = thinPins(mapsumDays(t).flatMap(autoDayPins));
   } else if (t.intro) {
     if (t.noLocation) return [];
@@ -553,8 +573,9 @@ function pinsOf(t, { all = false } = {}) {
 // for the intro; none if the location was left out.
 const dayPins = day => pinsOf(introFor(day) || { intro: { day } });
 
+// A journey's main places come numbered and joined by a line (route=1).
 const mapUrl = pins => (pins && pins.length
-  ? `/daymap?w=${MAP_BOX.w / 2}&h=${MAP_BOX.h / 2}&p=${pins.map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join('|')}`
+  ? `/daymap?w=${MAP_BOX.w / 2}&h=${MAP_BOX.h / 2}&p=${pins.map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join('|')}${pins[0].stop ? '&route=1' : ''}`
   : null);
 
 // Loads a map once; when it arrives, the map posts and the preview are redrawn.
@@ -1002,6 +1023,7 @@ function newSection() {
     el('button', { onclick: () => openCollage(), title: 'Put two to four photos of this release together as one post' }, '▦ Collage'),
     el('button', { onclick: addMapSummary, title: 'A map at the start of the release: its spots, or a week or time frame of your choice' }, '🗺 Map summary'),
     el('button', { onclick: addAllDayIntros, title: 'A day intro (date and map of the day) in front of every day that has none yet' }, '🗺 Day intros for all days'),
+    el('button', { onclick: addJourneySummary, title: 'The main places of the whole journey on one map, numbered in their order, with a caption from the route' }, '🌍 Journey summary'),
     el('button', {
       class: 'primary', disabled: n ? null : '', onclick: openPostsExport,
       title: 'A last look, then everything goes to your WhatsApp Status',
@@ -1197,7 +1219,7 @@ function renderCard(e, num, row = null) {
   if (!row && e.removed) frame.append(el('div', { class: 'gone' }, 'Removed'));
   if (missing) frame.append(el('div', { class: 'gone' }, 'File missing'));
   const time = e.time ? e.time.slice(11, 16) : '';
-  const name = e.type === 'text' ? (e.cfg.intro ? 'Day intro' : e.cfg.mapsum ? 'Map summary' : e.cfg.collage ? 'Collage' : 'Text') : e.source;
+  const name = e.type === 'text' ? (e.cfg.intro ? 'Day intro' : e.cfg.mapsum ? (e.cfg.mapsum.scope === 'journey' ? 'Journey summary' : 'Map summary') : e.cfg.collage ? 'Collage' : 'Text') : e.source;
   const caption = row ? row.item.caption || '' : fullCaption(e, v);
   const card = el('div', {
     class: 'card' + (e.key === posts.selKey ? ' sel' : '') + (!row && reorder.multi.has(e.key) ? ' multi' : '') + (!row && e.removed ? ' removed' : '') + (row ? ' rel' : ''),
@@ -1409,7 +1431,9 @@ function renderEditor() {
   for (const id of ['#pPosField', '#pStyleField', '#pSizeField']) $(id).hidden = !isText || isIntro || isMapsum || isCollage;
   $('#mapsumField').hidden = !isMapsum;
   if (isMapsum) renderMapsumInfo(e);
-  $('#spotsField').hidden = !(isIntro || isMapsum) || pinsOf(e.cfg, { all: true }).length < 2 || !!(e.cfg.noLocation);
+  // A journey's places are listed even when there is one: its name can be changed there.
+  const isJourney = isMapsum && e.cfg.mapsum.scope === 'journey';
+  $('#spotsField').hidden = !(isIntro || isMapsum) || pinsOf(e.cfg, { all: true }).length < (isJourney ? 1 : 2) || !!(e.cfg.noLocation);
   if (!$('#spotsField').hidden) renderSpots(e);
   $('#collageField').hidden = !isCollage;
   if (isCollage) $('#collageInfo').textContent = `${e.cfg.collage.images.length} photos · ${collageTemplate(e.cfg.collage.tpl).name.toLowerCase()}`;
@@ -1749,6 +1773,58 @@ function addMapSummary() {
   toast('Map summary of the whole release added at its start. Change its time frame on the right.');
 }
 
+// A summary of the whole journey: its main places numbered on one map, joined in the
+// order they were visited, at the start of the release.
+function addJourneySummary() {
+  if (!state.folder || !hasDraft()) { toast('Start a new release first (＋ New release)'); return; }
+  const list = visibleEntries().filter(e => isNew(e) && !e.removed);
+  if (!list.length) { toast('Pick photos or scenes for this release first'); return; }
+  if (!journeyPins().length) { toast('No photo or video of this journey has a location'); return; }
+  insertTextBefore(list[0], { mapsum: { scope: 'journey' }, text: '', bg: INTRO_BG });
+  toast('Journey summary added at the start. Its places and a caption are on the right.');
+}
+
+// The name of a main place: the one you gave it, else the town from the place lookup.
+const stopName = (e, p) => ((e.cfg.mapsum.names || {})[pinKey(p)]) ||
+  (posts.places.get(geoKey(p)) ? posts.places.get(geoKey(p)).name.split(',')[0] : '');
+
+// Looks up the names of the main places not known yet (one by one; cached on the server).
+async function lookupStopNames(e) {
+  for (const p of pinsOf(e.cfg, { all: true })) {
+    if (posts.places.has(geoKey(p))) continue;
+    try {
+      const { place } = await api(`/api/place?lat=${p.lat}&lon=${p.lon}`);
+      posts.places.set(geoKey(p), place);
+    } catch (err) {
+      toast(err.message);
+      return false;
+    }
+    if (curEntry() === e && !$('#spotsField').hidden) renderSpots(e);
+  }
+  return true;
+}
+
+// A caption from the route: how long, through which countries, and the places in order.
+async function writeJourneyCaption(e) {
+  toast('Looking up the places …');
+  if (!(await lookupStopNames(e))) return;
+  const pins = postView(e).map || [];
+  const names = pins.map(p => stopName(e, p)).filter(Boolean);
+  const countries = [...new Set(pins.map(p => (posts.places.get(geoKey(p)) || {}).country).filter(Boolean))];
+  const days = journeyDays();
+  const nDays = days.length ? daysBetween(days[0], days[days.length - 1]).length : 0;
+  const span = nDays >= 56 ? `${Math.round(nDays / 30)} Monate` : nDays >= 14 ? `${Math.round(nDays / 7)} Wochen` : `${nDays} Tage`;
+  const de = c => ({ Indonesia: 'Indonesien', Malaysia: 'Malaysia', Thailand: 'Thailand', Philippines: 'die Philippinen', Vietnam: 'Vietnam',
+    Cambodia: 'Kambodscha', Laos: 'Laos', Singapore: 'Singapur', Germany: 'Deutschland', 'Sri Lanka': 'Sri Lanka', Egypt: 'Ägypten' }[c] || c);
+  const list = countries.map(de);
+  const through = list.length > 1 ? `${list.slice(0, -1).join(', ')} und ${list[list.length - 1]}` : list[0] || '';
+  const route = names.filter((n, i) => n !== names[i - 1]);
+  const caption = `${span}${through ? ` durch ${through}` : ''}: ${route.join(' → ')}.`;
+  editPost({ caption });
+  if ($('#pCaption')) $('#pCaption').value = caption;
+  toast('Caption written from the route; change it as you like.');
+}
+
 function setMapsum(e, patch) {
   const m = { ...e.cfg.mapsum, ...patch };
   if (m.scope !== 'release') delete m.fixed;
@@ -1759,6 +1835,7 @@ function setMapsum(e, patch) {
 // Editor of a map summary: what it covers, how many spots, the map's state.
 function renderMapsumInfo(e) {
   const m = e.cfg.mapsum, box = $('#mapsumInfo');
+  if (m.scope === 'journey') { renderJourneyInfo(e); return; }
   const days = mapsumDays(e.cfg), all = journeyDays();
   const v = postView(e), pins = v.map || [];
   const kind = m.scope === 'release' ? 'release' : m.week ? 'week' : 'range';
@@ -1808,6 +1885,24 @@ function renderMapsumInfo(e) {
   ].filter(Boolean));
 }
 
+// Editor of a journey summary: its main places (named and numbered in the list below)
+// and a caption written from them.
+function renderJourneyInfo(e) {
+  const v = postView(e), pins = v.map || [];
+  const days = journeyDays();
+  const s = pins.length ? mapState(pins) : {};
+  $('#mapsumInfo').replaceChildren(...[
+    el('span', {}, `The whole journey (${dayRangeDe(days[0], days[days.length - 1]) || '–'}): ` +
+      `${pins.length} main place${pins.length === 1 ? '' : 's'}, numbered in the order you were there. ` +
+      'Nearby spots, day trips and stopovers count to the place around them.'),
+    s.error ? el('div', { class: 'warnline' }, `Map not loaded: ${s.error}`,
+      el('button', { class: 'linkbtn', onclick: () => { mapState(pins, { retry: true }); renderEditor(); redrawMaps(); } }, '↻ Load map again')) : null,
+    s.loading ? el('div', { class: 'muted' }, 'Loading the map from Google Maps …') : null,
+    pins.length ? el('button', { onclick: () => writeJourneyCaption(e) }, '✍ Write the caption from the route') : null,
+  ].filter(Boolean));
+  lookupStopNames(e);
+}
+
 // The spots of a day intro or map summary, each with a tick: untick to leave it off the map.
 function renderSpots(e) {
   const all = pinsOf(e.cfg, { all: true });
@@ -1817,12 +1912,30 @@ function renderSpots(e) {
   const multiDay = new Set(all.map(p => p.it && (p.it.date || '').slice(0, 10))).size > 1;
   const box = $('#spotsInfo');
   const head = el('div', { class: 'spots-head' },
-    el('span', { class: 'muted' }, `${shown} of ${all.length} shown. Untick a spot to leave it off the map.`),
+    el('span', { class: 'muted' }, all.some(p => p.stop)
+      ? `${shown} of ${all.length} places shown. Untick a place to leave it off the map; names can be changed.`
+      : `${shown} of ${all.length} shown. Untick a spot to leave it off the map.`),
     hidden.size ? el('button', { class: 'linkbtn', onclick: () => set([]) }, 'Show all') : null);
   const list = el('div', { class: 'spots' }, ...all.map(p => {
     const k = pinKey(p), on = !hidden.has(k);
     const place = posts.places.get(geoKey(p));
     const it = p.it;
+    if (p.stop) {
+      // A journey's main place: its number, a name you can change, its days.
+      const shownNo = all.filter(q => !hidden.has(pinKey(q))).indexOf(p);
+      const st = p.stop;
+      return el('label', { class: 'spot' + (on ? '' : ' off') },
+        el('input', { type: 'checkbox', checked: on ? '' : null, onchange: ev => {
+          const next = new Set(hidden);
+          if (ev.target.checked) next.delete(k); else next.add(k);
+          if (next.size >= all.length) { ev.target.checked = true; toast('Leave at least one place on the map'); return; }
+          set([...next]);
+        } }),
+        it ? el('img', { src: thumbSrc(it), loading: 'lazy', alt: '', class: rotClass(it.rotate).trim() || null, style: mediaStyle(it) }) : el('span', { class: 'noimg' }, '📍'),
+        el('span', { class: 'when' }, `${on ? '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[shownNo] + ' · ' : ''}${dayRangeDe(st.from, st.to)} · ${st.days} day${st.days === 1 ? '' : 's'}`),
+        el('input', { class: 'name stop-name', value: stopName(e, p), placeholder: 'Name …', onclick: ev => ev.preventDefault(),
+          onchange: ev => editPost({ mapsum: { ...e.cfg.mapsum, names: { ...(e.cfg.mapsum.names || {}), [k]: ev.target.value.trim() || undefined } } }) }));
+    }
     const when = it && it.date ? (multiDay ? `${shortDay(it.date.slice(0, 10))} ` : '') + it.date.slice(11, 16) : '';
     const name = place ? (place.poi || place.name.split(',')[0]) : it ? it.name : 'Place entered by you';
     return el('label', { class: 'spot' + (on ? '' : ' off'), title: it ? it.name : '' },
@@ -3615,4 +3728,4 @@ function initPosts() {
   setMode(lastStep(), true);
 }
 
-initPosts();
+document.addEventListener('DOMContentLoaded', initPosts);

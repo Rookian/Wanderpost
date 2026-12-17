@@ -4,6 +4,13 @@ User-visible changes, newest first. Wanderpost is used from the repository, so c
 listed by date rather than by version number. The project started in October 2026 as
 "MediaPicker"; the history before 1 November 2026 is in the first commit.
 
+## 2026-12-17
+
+### Added
+- **🌍 Journey summary** in Compose: the main places of the whole journey numbered on one
+  map and joined in their order, with names you can change and a caption written from the
+  route.
+
 ## 2026-12-14
 
 ### Fixed (later)

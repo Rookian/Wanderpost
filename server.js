@@ -1109,13 +1109,19 @@ function lookupNearby(lat, lon) {
 const MAPS_DIR = path.join(HOME_DIR, 'maps');
 const mapJobs = new Map();
 
-async function getDayMap(pins, w, h) {
+// route: a journey's main places, numbered 1, 2, … (then A, B, …) in their order and
+// joined by a line.
+async function getDayMap(pins, w, h, { route = false } = {}) {
   const apiKey = googleKey();
   if (!apiKey) throw Object.assign(new Error('Day maps need a Google Maps key: open a post\'s location → "Use Google instead…"'), { code: 400 });
-  const markers = `color:red|${pins.map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join('|')}`;
+  const ll = p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
   // One pin alone would be shown at street level; zoom out to see the area.
-  const zoom = pins.length === 1 ? '&zoom=12' : '';
-  const query = `size=${w}x${h}&scale=2&maptype=roadmap&language=de${zoom}&markers=${encodeURIComponent(markers)}`;
+  const zoom = pins.length === 1 ? (route ? '&zoom=8' : '&zoom=12') : '';
+  const marks = route
+    ? pins.map((p, i) => `&markers=${encodeURIComponent(`color:0xe8812c|label:${'123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || ''}|${ll(p)}`)}`).join('') +
+      (pins.length > 1 ? `&path=${encodeURIComponent(`color:0x0c3532cc|weight:4|${pins.map(ll).join('|')}`)}` : '')
+    : `&markers=${encodeURIComponent(`color:red|${pins.map(ll).join('|')}`)}`;
+  const query = `size=${w}x${h}&scale=2&maptype=roadmap&language=de${zoom}${marks}`;
   const hash = crypto.createHash('sha1').update(query).digest('hex').slice(0, 20);
   const file = path.join(MAPS_DIR, `${hash}.png`);
   if (fs.existsSync(file)) return file;
@@ -2664,7 +2670,7 @@ const server = http.createServer(async (req, res) => {
       const pins = String(url.searchParams.get('p') || '').split('|').filter(Boolean).slice(0, 80)
         .map(s => s.split(',').map(Number)).map(([lat, lon]) => validGeo(lat, lon)).filter(Boolean);
       if (!pins.length || !(w >= 100 && w <= 640 && h >= 100 && h <= 640)) throw Object.assign(new Error('Invalid map request'), { code: 400 });
-      return await serveFile(req, res, await getDayMap(pins, w, h), 'image/png');
+      return await serveFile(req, res, await getDayMap(pins, w, h, { route: url.searchParams.get('route') === '1' }), 'image/png');
     }
     if (url.pathname === '/thumb' && (req.method === 'GET' || req.method === 'HEAD')) {
       const file = fileInFolder(url.searchParams.get('name'));

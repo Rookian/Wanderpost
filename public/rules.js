@@ -150,6 +150,66 @@
     return parts.map((p, k) => ({ name: `part ${k + 1} of ${parts.length}`, items: p }));
   }
 
+  // ---------- the main places of a journey ----------
+  // From the locations of all photos and videos (points: { lat, lon, t: "YYYY-MM-DD…" },
+  // any order) the stops of the journey, in the order they were visited:
+  // [{ lat, lon, from, to, days, count }]. Points within radiusKm of a stop one after the
+  // other belong to it; a short trip away and back the same day or the next (snorkeling
+  // around Komodo from Labuan Bajo) counts to the stop around it; stops of a few photos
+  // on a single day (a stopover) are left out once there are other stops; at most max
+  // stops, those with the most days.
+  const kmBetween = (a, b) => {
+    const R = 6371, rad = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  };
+
+  function journeyStops(points, { radiusKm = 30, max = 12, minCount = 5 } = {}) {
+    const pts = points.filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && p.t)
+      .slice().sort((a, b) => a.t.localeCompare(b.t));
+    const stop = p => ({ pts: [p], lat: p.lat, lon: p.lon });
+    const add = (s, p) => {
+      s.pts.push(p);
+      s.lat += (p.lat - s.lat) / s.pts.length;
+      s.lon += (p.lon - s.lon) / s.pts.length;
+    };
+    const merge = (into, from) => { for (const p of from.pts) add(into, p); };
+    const days = s => new Set(s.pts.map(p => p.t.slice(0, 10)));
+    // 1. One after the other: near the current stop, or a new one.
+    let stops = [];
+    for (const p of pts) {
+      const cur = stops[stops.length - 1];
+      if (cur && kmBetween(cur, p) <= radiusKm) add(cur, p); else stops.push(stop(p));
+    }
+    // 2. Short trips away and back (at most two days) count to the stop they started from.
+    for (let changed = true; changed;) {
+      changed = false;
+      for (let i = 1; i < stops.length - 1; i++) {
+        const [a, b, c] = [stops[i - 1], stops[i], stops[i + 1]];
+        if (days(b).size <= 2 && kmBetween(a, c) <= radiusKm) {
+          a.pts.push(...b.pts);   // the trip counts, but the place stays where it was
+          merge(a, c);
+          stops.splice(i, 2);
+          changed = true;
+          break;
+        }
+      }
+    }
+    // 3. Stopovers (a few photos on one day) are no main places, unless that is all.
+    const main = stops.filter(s => s.pts.length >= minCount || days(s).size > 1);
+    if (main.length) stops = main;
+    // 4. The ones with the most days, still in their order.
+    if (stops.length > max) {
+      const keep = new Set(stops.slice().sort((a, b) => days(b).size - days(a).size || b.pts.length - a.pts.length).slice(0, max));
+      stops = stops.filter(s => keep.has(s));
+    }
+    return stops.map(s => {
+      const d = [...days(s)].sort();
+      return { lat: +s.lat.toFixed(5), lon: +s.lon.toFixed(5), from: d[0], to: d[d.length - 1], days: d.length, count: s.pts.length };
+    });
+  }
+
   // ---------- posts out of time order ----------
   // Posts can be dragged out of time order (e.g. all hotel pictures together). In place
   // are the most posts that are still in time order (the longest such sequence); the
@@ -188,7 +248,7 @@
   }
 
   const api = {
-    timeOrder,
+    timeOrder, journeyStops, kmBetween,
     addDays, daysBetween, weekStart, shortDay, dayRangeDe,
     pinKey, MAX_PINS, thinPins, mapSig, PIN_ALPHABET, encodePins, decodePins,
     mediaCount, plural, emptyIntros, partStartDay, releaseParts,

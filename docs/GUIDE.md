@@ -162,6 +162,12 @@ Click a post to edit it on the right.
   opens Google Maps, several open the [day map page](map/README.md). For a day without
   locations, type a place or leave the location out. Spots can be left out of the map one by
   one.
+- **🌍 Journey summary:** the whole journey on one map: its main places, numbered in the order
+  you were there and joined by a line (nearby spots, day trips and stopovers count to the
+  place around them). On the right the places are listed with their days; untick one to
+  leave it off, or change its name. **✍ Write the caption from the route** writes e.g.
+  "2 Monate durch Indonesien, Malaysia und Thailand: Bali → Lombok → Labuan Bajo → …",
+  to change or replace with your own text.
 - **🗺 Day intros for all days:** a day intro in front of every day of the release that has
   none yet, in one go (days whose intro is in an earlier release continue without a new one).
 - **🗺 Map summary:** opens the release: it goes in front of the release's first post and

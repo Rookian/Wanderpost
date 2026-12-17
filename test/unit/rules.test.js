@@ -110,3 +110,27 @@ test('posts dragged out of time order: which ones, and the day they are released
   assert.deepEqual(o([T, M, T], [true, false, false]).moved, [false, false, false], 'day intros stay in place');
   assert.deepEqual(o([]), { day: [], moved: [] });
 });
+
+test('the main places of a journey, in the order they were visited', () => {
+  // Spots around a place, several a day (lat, lon of the place, day, how many).
+  const at = (lat, lon, day, n, hour = 9) => Array.from({ length: n }, (_, i) =>
+    ({ lat: lat + (i % 3) * 0.01, lon: lon + (i % 2) * 0.01, t: `${day}T${String(hour + i % 10).padStart(2, '0')}:00:00` }));
+  const BALI = [-8.65, 115.2], LOMBOK = [-8.58, 116.1], BAJO = [-8.49, 119.88], KOMODO = [-8.55, 119.49], MEDAN = [3.59, 98.67], LAWANG = [3.55, 98.12];
+  const pts = [
+    ...at(...BALI, '2026-10-15', 20), ...at(...BALI, '2026-10-16', 20),
+    ...at(...LOMBOK, '2026-10-20', 15), ...at(...LOMBOK, '2026-10-21', 15),
+    ...at(...BAJO, '2026-10-25', 10), ...at(...KOMODO, '2026-10-26', 25), ...at(...BAJO, '2026-10-27', 10),  // a boat trip
+    ...at(...BALI, '2026-11-01', 12), ...at(...BALI, '2026-11-02', 12),                                     // back to Bali
+    ...at(...MEDAN, '2026-11-05', 2),                                                                       // a stopover
+    ...at(...LAWANG, '2026-11-06', 30), ...at(...LAWANG, '2026-11-07', 30),
+  ];
+  const stops = R.journeyStops(pts.reverse());   // in any order
+  const near = (s, [lat, lon]) => R.kmBetween(s, { lat, lon }) < 10;
+  assert.equal(stops.length, 5);
+  assert.ok(near(stops[0], BALI) && near(stops[1], LOMBOK) && near(stops[2], BAJO) && near(stops[3], BALI) && near(stops[4], LAWANG));
+  assert.deepEqual([stops[2].from, stops[2].to, stops[2].days], ['2026-10-25', '2026-10-27', 3], 'the Komodo trip counts to Labuan Bajo');
+  assert.equal(stops[4].count, 60);
+  assert.equal(R.journeyStops(pts, { max: 3 }).length, 3, 'at most max, the ones with the most days');
+  assert.deepEqual(R.journeyStops([]), []);
+  assert.equal(R.journeyStops(at(...MEDAN, '2026-11-05', 2)).length, 1, 'a stopover alone still counts');
+});
