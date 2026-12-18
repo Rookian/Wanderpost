@@ -148,3 +148,35 @@ test('the days of a journey: from the first to the last file with a location', (
   assert.deepEqual(R.journeyDays(files.filter(f => !f.geo)), ['2026-10-15', '2026-10-16', '2026-10-17', '2026-10-19', '2026-10-22'], 'no location at all: every day with a file');
   assert.deepEqual(R.journeyDays([]), []);
 });
+
+test('map view: all pins fit, and a click finds the pin under it', () => {
+  const pins = [{ lat: -8.77, lon: 115.21 }, { lat: -8.44, lon: 116.04 }, { lat: 3.6, lon: 98.67 }, { lat: 7.6, lon: 99.04 }];
+  const v = R.mapView(pins, 480, 600, { route: true });
+  assert.equal(v.zoom, 5);
+  for (const p of pins) {
+    const q = R.mapPoint(v, 480, 600, p);
+    assert.ok(q.x >= 30 && q.x <= 450 && q.y >= 50 && q.y <= 580, `inside with room for the marker: ${JSON.stringify(q)}`);
+  }
+  // Clicking a marker's head (it stands above its spot) finds that pin; open sea finds none.
+  const q = R.mapPoint(v, 480, 600, pins[2]);
+  assert.equal(R.pinAtPoint(v, 480, 600, pins, q.x, q.y - 18), 2);
+  assert.equal(R.pinAtPoint(v, 480, 600, pins, 240, 300), -1);
+  // The Mercator projection: the center is in the middle; one degree east is 256·2^z/360 px.
+  const c = R.mapPoint(v, 480, 600, v);
+  assert.ok(Math.abs(c.x - 240) < 1e-6 && Math.abs(c.y - 300) < 1e-6);
+  assert.ok(Math.abs(R.mapPoint(v, 480, 600, { lat: v.lat, lon: v.lon + 1 }).x - 240 - 256 * 32 / 360) < 1e-6);
+  assert.deepEqual(R.mapView([{ lat: 1, lon: 2 }], 480, 600, { route: true }), { lat: 1, lon: 2, zoom: 8 });
+  assert.equal(R.mapView([], 480, 600), null);
+});
+
+test('journey places: named by island, town or region; added ones go where the detour is shortest', () => {
+  assert.equal(R.areaName({ island: 'Lombok', town: 'Senaru', region: 'West Nusa Tenggara' }), 'Lombok');
+  assert.equal(R.areaName({ island: '', town: 'Kuala Lumpur', region: 'Kuala Lumpur' }), 'Kuala Lumpur');
+  assert.equal(R.areaName({ region: 'Bali' }), 'Bali');
+  assert.equal(R.areaName(null), '');
+  const bali = { lat: -8.65, lon: 115.2 }, lombok = { lat: -8.6, lon: 116.3 }, flores = { lat: -8.5, lon: 119.9 };
+  const gili = { lat: -8.35, lon: 116.05 }, sumatra = { lat: 3.6, lon: 98.7 };
+  assert.deepEqual(R.insertStops([bali, lombok, flores], [gili]), [bali, gili, lombok, flores]);
+  assert.deepEqual(R.insertStops([bali, lombok, flores], [sumatra]), [sumatra, bali, lombok, flores]);
+  assert.deepEqual(R.insertStops([], [gili]), [gili]);
+});

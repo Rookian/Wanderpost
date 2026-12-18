@@ -976,3 +976,5 @@ img.thumb-failed { background: #2b3f3e; }
 /* Journey summary: a main place's name can be changed in the list */
 .spot .stop-name { border: 1px solid transparent; background: transparent; padding: 2px 6px; border-radius: 6px; font: inherit; font-weight: 600; min-width: 0; flex: 1; }
 .spot .stop-name:hover, .spot .stop-name:focus { border-color: var(--line); background: #fff; outline: none; }
+#mapsumInfo .add-place { display: flex; gap: 6px; margin-top: 8px; }
+#mapsumInfo .add-place input { flex: 1; min-width: 0; }

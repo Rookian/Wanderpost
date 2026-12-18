@@ -165,6 +165,65 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   };
 
+// The name a journey's main place gets: its island, else its town, else its region.
+// area: { island, town, region } from /api/area.
+const areaName = area => (area && (area.island || area.town || area.region)) || '';
+
+// Places you add to a journey's route go where they make the shortest detour (between
+// the two neighbours they are nearest to, or at an end). route, added: [{ lat, lon }].
+function insertStops(route, added) {
+  const out = route.slice();
+  for (const a of added) {
+    let best = 0, cost = Infinity;
+    for (let i = 0; i <= out.length; i++) {
+      const prev = out[i - 1], next = out[i];
+      const c = (prev ? kmBetween(prev, a) : 0) + (next ? kmBetween(a, next) : 0) - (prev && next ? kmBetween(prev, next) : 0);
+      if (c < cost) { cost = c; best = i; }
+    }
+    out.splice(best, 0, a);
+  }
+  return out;
+}
+
+// ---------- map view (Web Mercator, as Google's static maps draw it) ----------
+// The map's center and zoom are worked out here instead of by Google, so the page
+// knows where each pin is on the picture (click a pin to leave it off the map).
+// w, h: the map's size in Google's pixels (before scale=2); 256 px is the world at zoom 0.
+const mercX = lon => (lon + 180) / 360;
+const mercY = lat => {
+  const s = Math.sin(Math.max(-85, Math.min(85, lat)) * Math.PI / 180);
+  return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+};
+const unMercY = y => (360 / Math.PI) * Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) - 90;
+// The largest zoom at which all pins fit, with room for the markers at the edges.
+function mapView(pins, w, h, { route = false } = {}) {
+  if (!pins.length) return null;
+  const xs = pins.map(p => mercX(p.lon)), ys = pins.map(p => mercY(p.lat));
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const center = { lat: Math.round(unMercY((y0 + y1) / 2) * 1e5) / 1e5, lon: Math.round(((x0 + x1) / 2 * 360 - 180) * 1e5) / 1e5 };
+  if (pins.length === 1 || (x1 - x0 < 1e-9 && y1 - y0 < 1e-9)) return { ...center, zoom: route ? 8 : 12 };
+  const mx = 30, top = 50, bottom = 20;      // a marker stands up to ~45 px above its spot
+  const zx = x1 > x0 ? Math.log2((w - 2 * mx) / ((x1 - x0) * 256)) : 21;
+  const zy = y1 > y0 ? Math.log2((h - top - bottom) / ((y1 - y0) * 256)) : 21;
+  return { ...center, zoom: Math.max(1, Math.min(16, Math.floor(Math.min(zx, zy)))) };
+}
+// Where a pin is on that map, in its pixels (0,0 at the top left).
+function mapPoint(view, w, h, p) {
+  const k = 256 * 2 ** view.zoom;
+  return { x: w / 2 + (mercX(p.lon) - mercX(view.lon)) * k, y: h / 2 + (mercY(p.lat) - mercY(view.lat)) * k };
+}
+// The pin a click at (x, y) on the map is on: its marker stands above its spot.
+// Index into pins, or -1.
+function pinAtPoint(view, w, h, pins, x, y, reach = 22) {
+  let best = -1, bestD = Infinity;
+  pins.forEach((p, i) => {
+    const q = mapPoint(view, w, h, p);
+    const d = Math.hypot(x - q.x, y - (q.y - 18));
+    if (d < reach && d < bestD) { best = i; bestD = d; }
+  });
+  return best;
+}
+
 // The days a journey ran: from its first to its last photo or video with a location.
 // Files without one before or after (screenshots, downloads, photos from home before
 // leaving) don't stretch it; with no location at all, every day with a file counts.
@@ -261,7 +320,7 @@ function journeyDays(files) {
   }
 
   const api = {
-    timeOrder, journeyStops, journeyDays, kmBetween,
+    timeOrder, journeyStops, journeyDays, kmBetween, mapView, mapPoint, pinAtPoint, areaName, insertStops,
     addDays, daysBetween, weekStart, shortDay, dayRangeDe,
     pinKey, MAX_PINS, thinPins, mapSig, PIN_ALPHABET, encodePins, decodePins,
     mediaCount, plural, emptyIntros, partStartDay, releaseParts,

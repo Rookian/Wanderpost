@@ -1101,6 +1101,54 @@ function lookupNearby(lat, lon) {
   return job;
 }
 
+// ---------- area of a place (island, town, region) ----------
+// The name of a journey's main place: its island if it is on one (OpenStreetMap,
+// Overpass "is_in"), else its town or region (the place lookup above). Kept in
+// places.json ("a:" entries, about 1 km).
+const areaCacheKey = (lat, lon) => `a:${lat.toFixed(2)},${lon.toFixed(2)}`;
+let areaQueue = Promise.resolve();
+
+async function overpassIsland(lat, lon) {
+  const q = `[out:json][timeout:25];is_in(${lat},${lon})->.a;area.a[place~"^(island|islet)$"][name];out tags;`;
+  let lastErr;
+  for (const url of OVERPASS_URLS) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'User-Agent': 'Wanderpost/1.0 (personal photo tool)', 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'data=' + encodeURIComponent(q),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) { lastErr = new Error(`OpenStreetMap answered ${res.status}`); continue; }
+      const j = await res.json();
+      const els = (j.elements || []).map(e => e.tags || {});
+      // An islet within an island: the smaller one names the place.
+      const t = els.find(x => x.place === 'islet') || els.find(x => x.place === 'island');
+      return t ? t['name:en'] || t.name : '';
+    } catch (err) { lastErr = err; }
+  }
+  throw new Error(`Island lookup: ${lastErr ? lastErr.message : 'no connection to OpenStreetMap'}`);
+}
+
+function lookupArea(lat, lon) {
+  const key = areaCacheKey(lat, lon);
+  const cached = loadPlaces()[key];
+  if (cached) return Promise.resolve(cached);
+  const job = areaQueue.then(async () => {
+    const again = loadPlaces()[key];
+    if (again) return again;
+    const [island, place] = await Promise.all([overpassIsland(lat, lon), lookupPlace(lat, lon)]);
+    const [town = '', region = ''] = String(place.name || '').split(',').map(x => x.trim());
+    const area = { island, town, region, country: place.country || '' };
+    const all = loadPlaces();
+    all[key] = area;
+    await writeJsonAtomic(PLACES_FILE, all);
+    return area;
+  });
+  areaQueue = job.catch(() => {});
+  return job;
+}
+
 // ---------- day maps ----------
 // Map with pins for a day intro, from Google's Maps Static API with the saved key
 // (the key never leaves the server). Each map is fetched once and kept in maps\ next
@@ -1111,12 +1159,14 @@ const mapJobs = new Map();
 
 // route: a journey's main places, numbered 1, 2, … (then A, B, …) in their order and
 // joined by a line.
-async function getDayMap(pins, w, h, { route = false } = {}) {
+async function getDayMap(pins, w, h, { route = false, view = null } = {}) {
   const apiKey = googleKey();
   if (!apiKey) throw Object.assign(new Error('Day maps need a Google Maps key: open a post\'s location → "Use Google instead…"'), { code: 400 });
   const ll = p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
   // One pin alone would be shown at street level; zoom out to see the area.
-  const zoom = pins.length === 1 ? (route ? '&zoom=8' : '&zoom=12') : '';
+  // The page sends the center and zoom it works out (rules.js mapView), so it knows where
+  // each pin is on the picture.
+  const zoom = view ? `&center=${ll(view)}&zoom=${view.zoom}` : pins.length === 1 ? (route ? '&zoom=8' : '&zoom=12') : '';
   const marks = route
     ? pins.map((p, i) => `&markers=${encodeURIComponent(`color:0xe8812c|label:${'123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || ''}|${ll(p)}`)}`).join('') +
       (pins.length > 1 ? `&path=${encodeURIComponent(`color:0x0c3532cc|weight:4|${pins.map(ll).join('|')}`)}` : '')
@@ -2192,6 +2242,12 @@ const routes = {
     if (url.searchParams.get('cached')) return { place: loadPlaces()[placeCacheKey(lat, lon)] || null, provider: placeProvider() };
     return { place: await lookupPlace(lat, lon), provider: placeProvider() };
   },
+  'GET /api/area': async (body, url) => {
+    const lat = Number(url.searchParams.get('lat')), lon = Number(url.searchParams.get('lon'));
+    if (!validGeo(lat, lon)) throw Object.assign(new Error('Invalid coordinates'), { code: 400 });
+    if (url.searchParams.get('cached')) return { area: loadPlaces()[areaCacheKey(lat, lon)] || null };
+    return { area: await lookupArea(lat, lon) };
+  },
   'GET /api/nearby': async (body, url) => {
     const lat = Number(url.searchParams.get('lat')), lon = Number(url.searchParams.get('lon'));
     if (!validGeo(lat, lon)) throw Object.assign(new Error('Invalid coordinates'), { code: 400 });
@@ -2670,7 +2726,11 @@ const server = http.createServer(async (req, res) => {
       const pins = String(url.searchParams.get('p') || '').split('|').filter(Boolean).slice(0, 80)
         .map(s => s.split(',').map(Number)).map(([lat, lon]) => validGeo(lat, lon)).filter(Boolean);
       if (!pins.length || !(w >= 100 && w <= 640 && h >= 100 && h <= 640)) throw Object.assign(new Error('Invalid map request'), { code: 400 });
-      return await serveFile(req, res, await getDayMap(pins, w, h, { route: url.searchParams.get('route') === '1' }), 'image/png');
+      const [clat, clon] = String(url.searchParams.get('c') || '').split(',').map(Number);
+      const z = Number(url.searchParams.get('z'));
+      const c = url.searchParams.has('c') ? validGeo(clat, clon) : null;
+      const view = c && Number.isInteger(z) && z >= 0 && z <= 21 ? { ...c, zoom: z } : null;
+      return await serveFile(req, res, await getDayMap(pins, w, h, { route: url.searchParams.get('route') === '1', view }), 'image/png');
     }
     if (url.pathname === '/thumb' && (req.method === 'GET' || req.method === 'HEAD')) {
       const file = fileInFolder(url.searchParams.get('name'));

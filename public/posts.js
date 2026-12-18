@@ -42,6 +42,7 @@ const posts = {
   raf: 0,
   saveTimer: null,
   places: new Map(), // "lat,lon" -> place (or null while unknown)
+  areas: new Map(),  // "lat,lon" -> { island, town, region, country } of a journey's main place
   nearby: new Map(), // "lat,lon" -> { sights, towns } around a spot (or null while unknown)
   dayMaps: new Map(), // map URL -> { img, error, loading } for day intros
   googleKey: false,  // whether a Google Maps key is saved (the key itself stays on the server)
@@ -396,7 +397,8 @@ function postView(e) {
   }
   // Map summary: the same layout, its text made from the time frame unless written.
   if (e.cfg.mapsum) {
-    const map = pinsOf(e.cfg);
+    // A journey's main places carry their names, drawn next to their pins.
+    const map = e.cfg.mapsum.scope === 'journey' ? pinsOf(e.cfg).map(p => ({ ...p, label: stopName(e, p) })) : pinsOf(e.cfg);
     Object.assign(v, { mapsum: e.cfg.mapsum, map, size: 'l', style: 'shadow', bg: e.cfg.bg || INTRO_BG,
       position: map.length ? 'top' : 'middle', text: e.cfg.text || mapsumText(e.cfg) });
   }
@@ -556,7 +558,9 @@ function pinsOf(t, { all = false } = {}) {
   if (!t) return [];
   let pins = [];
   if (t.mapsum && t.mapsum.scope === 'journey') {
-    pins = journeyPins();
+    // Places you added go into the route where they make the shortest detour.
+    const added = (t.mapsum.added || []).map(a => ({ lat: a.lat, lon: a.lon, stop: { added: true }, it: null }));
+    pins = added.length ? Rules.insertStops(journeyPins(), added) : journeyPins();
   } else if (t.mapsum) {
     pins = thinPins(mapsumDays(t).flatMap(autoDayPins));
   } else if (t.intro) {
@@ -574,9 +578,16 @@ function pinsOf(t, { all = false } = {}) {
 const dayPins = day => pinsOf(introFor(day) || { intro: { day } });
 
 // A journey's main places come numbered and joined by a line (route=1).
-const mapUrl = pins => (pins && pins.length
-  ? `/daymap?w=${MAP_BOX.w / 2}&h=${MAP_BOX.h / 2}&p=${pins.map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join('|')}${pins[0].stop ? '&route=1' : ''}`
-  : null);
+// The center and zoom come from the page (rules.js mapView), so a click on the map
+// finds its pin.
+const MAP_W = MAP_BOX.w / 2, MAP_H = MAP_BOX.h / 2;
+const mapViewOf = pins => Rules.mapView(pins, MAP_W, MAP_H, { route: !!(pins[0] && pins[0].stop) });
+function mapUrl(pins) {
+  if (!pins || !pins.length) return null;
+  const v = mapViewOf(pins);
+  return `/daymap?w=${MAP_W}&h=${MAP_H}&p=${pins.map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join('|')}` +
+    `&c=${v.lat.toFixed(5)},${v.lon.toFixed(5)}&z=${v.zoom}${pins[0].stop ? '&route=1' : ''}`;
+}
 
 // Loads a map once; when it arrives, the map posts and the preview are redrawn.
 // A map that failed (e.g. offline) is tried again when it is needed and the last try
@@ -645,6 +656,7 @@ function drawMapBox(ctx, pins) {
   ctx.fillRect(x, y, w, h);
   if (s.img) {
     ctx.drawImage(s.img, x, y, w, h);
+    if (pins.some(p => p.label)) drawPinLabels(ctx, pins);
   } else {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
     ctx.font = `600 44px ${POST_FONT}`;
@@ -654,6 +666,45 @@ function drawMapBox(ctx, pins) {
     ctx.fillText(msg, x + w / 2, y + h / 2);
   }
   ctx.restore();
+}
+
+// The names of a journey's main places next to their pins, as white tags. A tag goes to
+// the right of its pin, else to the left, below or above, wherever it covers no other.
+function drawPinLabels(ctx, pins) {
+  const { x, y, w, h } = MAP_BOX;
+  const view = mapViewOf(pins);
+  const sx = w / MAP_W, sy = h / MAP_H;
+  ctx.font = `600 30px ${POST_FONT}`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  const placed = [];
+  // Every marker is something a tag must not cover: the pin's head stands above its spot.
+  const marks = pins.map(p => {
+    const q = Rules.mapPoint(view, MAP_W, MAP_H, p);
+    return { px: x + q.x * sx, py: y + q.y * sy };
+  });
+  const hits = r => placed.some(o => r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h) ||
+    marks.some(m => r.x < m.px + 22 && m.px - 22 < r.x + r.w && r.y < m.py && m.py - 80 < r.y + r.h);
+  pins.forEach((p, i) => {
+    if (!p.label) return;
+    const { px, py } = marks[i];
+    const tw = Math.min(ctx.measureText(p.label).width, 420), bw = tw + 28, bh = 46;
+    const head = py - 40;
+    const spots = [
+      { x: px + 26, y: head - bh / 2 }, { x: px - 26 - bw, y: head - bh / 2 },
+      { x: px - bw / 2, y: py + 8 }, { x: px - bw / 2, y: py - 88 - bh },
+    ].map(r => ({ ...r, w: bw, h: bh }))
+      .filter(r => r.x >= x + 8 && r.x + r.w <= x + w - 8 && r.y >= y + 8 && r.y + r.h <= y + h - 8);
+    const r = spots.find(c => !hits(c)) || spots[0];
+    if (!r) return;
+    placed.push(r);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.beginPath();
+    ctx.roundRect(r.x, r.y, r.w, r.h, 14);
+    ctx.fill();
+    ctx.fillStyle = '#0c3532';
+    ctx.fillText(p.label, r.x + 14, r.y + bh / 2 + 1, 420);
+  });
 }
 
 // Pins for the own map page's link: Google's polyline encoding (lat/lon × 1e5, delta,
@@ -1788,22 +1839,44 @@ function addJourneySummary() {
   toast('Journey summary added at the start of this release. Its places and a caption are on the right.');
 }
 
-// The name of a main place: the one you gave it, else the town from the place lookup.
-const stopName = (e, p) => ((e.cfg.mapsum.names || {})[pinKey(p)]) ||
-  (posts.places.get(geoKey(p)) ? posts.places.get(geoKey(p)).name.split(',')[0] : '');
+// The name of a main place: the one you gave it, else its island, town or region.
+const stopName = (e, p) => ((e.cfg.mapsum.names || {})[pinKey(p)]) || Rules.areaName(posts.areas.get(geoKey(p)));
+
+// A place you add to the journey's map, found by its name (Google or OpenStreetMap).
+async function addJourneyPlace(e, q) {
+  q = q.trim();
+  if (!q) return;
+  let place;
+  try { ({ place } = await api(`/api/find-place?q=${encodeURIComponent(q)}`)); } catch (err) { toast(err.message); return; }
+  const m = e.cfg.mapsum;
+  const k = pinKey(place);
+  editEntry(e, { mapsum: { ...m, added: [...(m.added || []).filter(a => pinKey(a) !== k), { lat: place.lat, lon: place.lon }],
+    names: { ...(m.names || {}), [k]: q } } });
+  toast(`${q} added to the map`);
+}
+
+// Takes a place off the journey's map: one you added goes away, a found one is hidden.
+function dropJourneyPin(e, p) {
+  const m = e.cfg.mapsum, k = pinKey(p);
+  if (p.stop && p.stop.added) editEntry(e, { mapsum: { ...m, added: (m.added || []).filter(a => pinKey(a) !== k) } });
+  else editEntry(e, { hidden: [...(e.cfg.hidden || []), k] });
+}
 
 // Looks up the names of the main places not known yet (one by one; cached on the server).
 async function lookupStopNames(e) {
   for (const p of pinsOf(e.cfg, { all: true })) {
-    if (posts.places.has(geoKey(p))) continue;
+    if (posts.areas.has(geoKey(p))) continue;
     try {
-      const { place } = await api(`/api/place?lat=${p.lat}&lon=${p.lon}`);
-      posts.places.set(geoKey(p), place);
+      const { area } = await api(`/api/area?lat=${p.lat}&lon=${p.lon}`);
+      posts.areas.set(geoKey(p), area);
     } catch (err) {
       toast(err.message);
       return false;
     }
     if (curEntry() === e && !$('#spotsField').hidden) renderSpots(e);
+    // The labels on the map show the names.
+    refreshCard(e);
+    if (curEntry() === e) drawPostPreview();
   }
   return true;
 }
@@ -1814,7 +1887,7 @@ async function writeJourneyCaption(e) {
   if (!(await lookupStopNames(e))) return;
   const pins = postView(e).map || [];
   const names = pins.map(p => stopName(e, p)).filter(Boolean);
-  const countries = [...new Set(pins.map(p => (posts.places.get(geoKey(p)) || {}).country).filter(Boolean))];
+  const countries = [...new Set(pins.map(p => (posts.areas.get(geoKey(p)) || {}).country).filter(Boolean))];
   const days = journeyDays();
   const nDays = days.length ? daysBetween(days[0], days[days.length - 1]).length : 0;
   const span = nDays >= 56 ? `${Math.round(nDays / 30)} Monate` : nDays >= 14 ? `${Math.round(nDays / 7)} Wochen` : `${nDays} Tage`;
@@ -1903,6 +1976,12 @@ function renderJourneyInfo(e) {
       el('button', { class: 'linkbtn', onclick: () => { mapState(pins, { retry: true }); renderEditor(); redrawMaps(); } }, '↻ Load map again')) : null,
     s.loading ? el('div', { class: 'muted' }, 'Loading the map from Google Maps …') : null,
     pins.length ? el('button', { onclick: () => writeJourneyCaption(e) }, '✍ Write the caption from the route') : null,
+    isNew(e) ? el('form', { class: 'add-place', onsubmit: ev => {
+      ev.preventDefault();
+      addJourneyPlace(e, ev.target.elements.q.value);
+    } }, el('input', { name: 'q', placeholder: 'Add a place, e.g. Gili Air', 'aria-label': 'Add a place' }),
+    el('button', { type: 'submit' }, '＋ Add')) : null,
+    pins.length ? el('div', { class: 'muted' }, 'Click a pin on the map to take it off.') : null,
   ].filter(Boolean));
   lookupStopNames(e);
 }
@@ -1936,8 +2015,12 @@ function renderSpots(e) {
           set([...next]);
         } }),
         it ? el('img', { src: thumbSrc(it), loading: 'lazy', alt: '', class: rotClass(it.rotate).trim() || null, style: mediaStyle(it) }) : el('span', { class: 'noimg' }, '📍'),
-        el('span', { class: 'when' }, `${on ? '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[shownNo] + ' · ' : ''}${dayRangeDe(st.from, st.to)} · ${st.days} day${st.days === 1 ? '' : 's'}`),
-        el('input', { class: 'name stop-name', value: stopName(e, p), placeholder: 'Name …', onclick: ev => ev.preventDefault(),
+        el('span', { class: 'when' }, `${on ? '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[shownNo] + ' · ' : ''}` +
+          (st.added ? 'added by you' : `${dayRangeDe(st.from, st.to)} · ${st.days} day${st.days === 1 ? '' : 's'}`)),
+        // Its island, town and region to choose from, or a name of your own.
+        el('datalist', { id: `stopnames-${k}` }, ...[...new Set(['island', 'town', 'region']
+          .map(f => (posts.areas.get(geoKey(p)) || {})[f]).filter(Boolean))].map(n => el('option', { value: n }))),
+        el('input', { class: 'name stop-name', list: `stopnames-${k}`, value: stopName(e, p), placeholder: 'Name …', onclick: ev => ev.preventDefault(),
           onchange: ev => editPost({ mapsum: { ...e.cfg.mapsum, names: { ...(e.cfg.mapsum.names || {}), [k]: ev.target.value.trim() || undefined } } }) }));
     }
     const when = it && it.date ? (multiDay ? `${shortDay(it.date.slice(0, 10))} ` : '') + it.date.slice(11, 16) : '';
@@ -2860,7 +2943,8 @@ async function makeReleaseFile(where, it, n, canvas, reuse) {
     mapsum: v.mapsum ? (() => {
       const days = mapsumDays(e.cfg);
       return { scope: v.mapsum.scope, from: days[0], to: days[days.length - 1], pins: v.map.length,
-        hidden: (e.cfg.hidden || []).length || undefined, sig: mapSig(v.map) };
+        hidden: (e.cfg.hidden || []).length || undefined, sig: mapSig(v.map),
+        labels: v.map.some(p => p.label) ? v.map.map(p => p.label || '').join('|') : undefined };
     })() : undefined,
     intro: v.intro ? {
       day: v.intro.day, pins: v.map.length, hidden: (e.cfg.hidden || []).length || undefined, sig: mapSig(v.map),
@@ -3635,7 +3719,42 @@ function onPostsKey(e) {
   }
 }
 
+// The pin under a point on the editor's preview (a day intro or map summary), or null.
+// ev: a mouse event on #postCanvas.
+function pinUnder(ev) {
+  const e = curEntry();
+  if (!isMapPost(e) || !isNew(e)) return null;
+  const pins = postView(e).map || [];
+  if (!pins.length || !mapState(pins).img) return null;
+  const c = $('#postCanvas'), r = c.getBoundingClientRect();
+  // Post pixels (1080×1920), then the map's own pixels.
+  const px = (ev.clientX - r.left) * 1080 / r.width, py = (ev.clientY - r.top) * 1920 / r.height;
+  const mx = (px - MAP_BOX.x) * MAP_W / MAP_BOX.w, my = (py - MAP_BOX.y) * MAP_H / MAP_BOX.h;
+  if (mx < 0 || my < 0 || mx > MAP_W || my > MAP_H) return null;
+  const i = Rules.pinAtPoint(mapViewOf(pins), MAP_W, MAP_H, pins, mx, my);
+  return i < 0 ? null : { e, pin: pins[i], left: pins.length };
+}
+
+// A click on a pin of the preview's map leaves that place off the map (Undo in the message).
+function hidePinOnMap(ev) {
+  const hit = pinUnder(ev);
+  if (!hit) return;
+  if (hit.left <= 1) { toast('Leave at least one place on the map'); return; }
+  const { e, pin } = hit;
+  const before = { hidden: e.cfg.hidden, mapsum: e.cfg.mapsum };
+  const name = pin.stop ? stopName(e, pin) : '';
+  if (pin.stop) dropJourneyPin(e, pin);
+  else editEntry(e, { hidden: [...(e.cfg.hidden || []), pinKey(pin)] });
+  toast(`${name || 'Place'} taken off the map`, { label: 'Undo', run: () => editEntry(e, before) });
+}
+
 function initPosts() {
+  $('#postCanvas').addEventListener('click', hidePinOnMap);
+  $('#postCanvas').addEventListener('mousemove', ev => {
+    const hit = pinUnder(ev);
+    ev.currentTarget.style.cursor = hit ? 'pointer' : '';
+    ev.currentTarget.title = hit ? 'Click to leave this place off the map' : '';
+  });
   for (const c of BG_COLORS) {
     $('#pBg').append(el('button', { 'data-v': c, title: c, style: `background:${c}`, onclick: () => editPost({ bg: c }) }));
   }
