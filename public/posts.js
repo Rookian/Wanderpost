@@ -1757,7 +1757,8 @@ async function addDayPlaces(e) {
 // ---------- map summaries ----------
 
 // The days of the journey that have photos or videos, for choosing a time frame.
-const journeyDays = () => [...new Set(state.items.map(it => (it.date || '').slice(0, 10)).filter(Boolean))].sort();
+// The journey's days, from its first to its last file with a location (see rules.js).
+const journeyDays = () => Rules.journeyDays(state.items.map(it => ({ t: it.date, geo: it.geo })));
 
 // A map summary of the week (Monday to Sunday) of the selected post, or of the first
 // post of the draft; it goes after the last post of that week. Its time frame can be

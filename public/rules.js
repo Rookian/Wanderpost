@@ -165,6 +165,19 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   };
 
+// The days a journey ran: from its first to its last photo or video with a location.
+// Files without one before or after (screenshots, downloads, photos from home before
+// leaving) don't stretch it; with no location at all, every day with a file counts.
+// files: [{ t: 'YYYY-MM-DD…', geo }]
+function journeyDays(files) {
+  const dayOf = f => (f.t || '').slice(0, 10);
+  const all = [...new Set(files.map(dayOf).filter(Boolean))].sort();
+  const located = files.filter(f => f.geo).map(dayOf).filter(Boolean).sort();
+  if (!located.length) return all;
+  const from = located[0], to = located[located.length - 1];
+  return all.filter(d => d >= from && d <= to);
+}
+
   function journeyStops(points, { radiusKm = 30, max = 12, minCount = 5 } = {}) {
     const pts = points.filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && p.t)
       .slice().sort((a, b) => a.t.localeCompare(b.t));
@@ -248,7 +261,7 @@
   }
 
   const api = {
-    timeOrder, journeyStops, kmBetween,
+    timeOrder, journeyStops, journeyDays, kmBetween,
     addDays, daysBetween, weekStart, shortDay, dayRangeDe,
     pinKey, MAX_PINS, thinPins, mapSig, PIN_ALPHABET, encodePins, decodePins,
     mediaCount, plural, emptyIntros, partStartDay, releaseParts,

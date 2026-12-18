@@ -134,3 +134,17 @@ test('the main places of a journey, in the order they were visited', () => {
   assert.deepEqual(R.journeyStops([]), []);
   assert.equal(R.journeyStops(at(...MEDAN, '2026-11-05', 2)).length, 1, 'a stopover alone still counts');
 });
+
+test('the days of a journey: from the first to the last file with a location', () => {
+  // Three photos at home without a location before leaving on the 18th, a screenshot after.
+  const files = [
+    { t: '2026-10-15T16:35' }, { t: '2026-10-16T20:25' }, { t: '2026-10-17T09:16' },
+    { t: '2026-10-18T08:47', geo: { lat: -8.77, lon: 115.21 } },
+    { t: '2026-10-19T11:03' },
+    { t: '2026-10-20T13:31', geo: { lat: -8.7, lon: 115.2 } },
+    { t: '2026-10-22T10:00' },
+  ];
+  assert.deepEqual(R.journeyDays(files), ['2026-10-18', '2026-10-19', '2026-10-20']);
+  assert.deepEqual(R.journeyDays(files.filter(f => !f.geo)), ['2026-10-15', '2026-10-16', '2026-10-17', '2026-10-19', '2026-10-22'], 'no location at all: every day with a file');
+  assert.deepEqual(R.journeyDays([]), []);
+});
