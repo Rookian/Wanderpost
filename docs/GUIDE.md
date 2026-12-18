@@ -173,6 +173,8 @@ Click a post to edit it on the right.
   town or region. **🗺 Edit the map** (or a click on the preview's map) opens the map big:
   click a pin or its name to rename it or take it off; click anywhere else to add a place
   there; or find one by name above the map. Places taken off are listed below it to bring back.
+  Drag the map to move it, zoom with the mouse wheel or ＋/−; the post shows the map just like
+  that. ⤢ shows every place again.
 - **🗺 Day intros for all days:** a day intro in front of every day of the release that has
   none yet, in one go (days whose intro is in an earlier release continue without a new one).
 - **🗺 Map summary:** opens the release: it goes in front of the release's first post and

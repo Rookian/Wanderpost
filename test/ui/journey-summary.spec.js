@@ -101,6 +101,10 @@ test('journey map: add, rename and take off places right on the map', async ({ p
   await expect(page.locator('#mapEditPop input')).toHaveValue('Gili Air');
   await page.locator('#mapEditPop button', { hasText: 'Add' }).click();
   await expect.poll(() => labels(page).then(l => l.sort())).toEqual(['Gili Air', 'Lombok']);
+  // Right where the click was.
+  const added = await page.evaluate(() => curEntry().cfg.mapsum.added[0]);
+  expect(Math.abs(added.lat - (pins[0].lat + 0.3))).toBeLessThan(0.02);
+  expect(Math.abs(added.lon - (pins[0].lon - 0.3))).toBeLessThan(0.02);
 
   // One found by its name.
   await page.locator('#mapEditFind input').fill('Kuta Lombok');
@@ -115,4 +119,45 @@ test('journey map: add, rename and take off places right on the map', async ({ p
   await expect(page.locator('#mapEditOff')).toContainText('Lombok');
   await page.locator('#mapEditOff button', { hasText: 'Lombok' }).click();
   await expect.poll(() => labels(page).then(l => l.sort())).toEqual(['Gili Air', 'Kuta Lombok', 'Lombok']);
+});
+
+// Zoomed and moved on the map: the card shows it like that, Fit all goes back.
+test('journey map: zoom in and out and move the map', async ({ page, app }) => {
+  const maps = await stubMaps(page, () => SENARU);
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'New release' }).click();
+  await page.locator('#pickBar button', { hasText: 'Journey summary' }).click();
+  await page.locator('#mapsumInfo button', { hasText: 'Edit the map' }).click();
+  const view = () => page.evaluate(() => curEntry().cfg.mapsum.view || null);
+  await expect(page.locator('#mapEditFit')).toBeDisabled();
+
+  // One place: zoom 8 to start; ＋ and the wheel zoom in, − out.
+  await page.locator('#mapEditIn').click();
+  await expect.poll(view).toMatchObject({ zoom: 9 });
+  const box = await page.locator('#mapEditCanvas').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(view).toMatchObject({ zoom: 10 });
+  await page.waitForTimeout(250);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(view).toMatchObject({ zoom: 9 });
+  await page.locator('#mapEditOut').click();
+  await expect.poll(view).toMatchObject({ zoom: 8 });
+
+  // Dragged: the map moves (east of it comes into view when dragging left), no place is added.
+  const before = await view();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await view()).lon > before.lon).toBe(true);
+  await expect(page.locator('#mapEditPop')).toBeHidden();
+  expect(await page.evaluate(() => (curEntry().cfg.mapsum.added || []).length)).toBe(0);
+  // The card's map is asked for with that view.
+  const v = await view();
+  await expect.poll(() => maps.some(u => u.includes(`c=${v.lat.toFixed(5)},${v.lon.toFixed(5)}&z=8`))).toBe(true);
+
+  // Fit all: every place again.
+  await page.locator('#mapEditFit').click();
+  await expect.poll(view).toBe(null);
 });

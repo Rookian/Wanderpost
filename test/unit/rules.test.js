@@ -180,3 +180,27 @@ test('journey places: named by island, town or region; added ones go where the d
   assert.deepEqual(R.insertStops([bali, lombok, flores], [sumatra]), [sumatra, bali, lombok, flores]);
   assert.deepEqual(R.insertStops([], [gili]), [gili]);
 });
+
+test('map view: zooming keeps the place under the mouse, dragging moves the map with it', () => {
+  const v = { lat: -8.5, lon: 116, zoom: 7 };
+  const under = R.mapLatLon(v, 480, 600, 100, 150);
+  const z = R.zoomAround(v, 480, 600, 100, 150, 1);
+  assert.equal(z.zoom, 8);
+  const q = R.mapPoint(z, 480, 600, under);
+  assert.ok(Math.abs(q.x - 100) < 0.5 && Math.abs(q.y - 150) < 0.5, JSON.stringify(q));
+  assert.equal(R.zoomAround({ ...v, zoom: 18 }, 480, 600, 0, 0, 1).zoom, 18, 'no further than street level');
+  // Dragged 50 px right and 20 px down: what was at the center is now there.
+  const p = R.panBy(v, 480, 600, 50, 20);
+  const c = R.mapPoint(p, 480, 600, v);
+  assert.ok(Math.abs(c.x - 290) < 0.5 && Math.abs(c.y - 320) < 0.5, JSON.stringify(c));
+  assert.equal(p.zoom, 7);
+});
+
+test('map view: a point on the map and its place are the two ways round', () => {
+  const v = { lat: -8.5, lon: 116, zoom: 7 };
+  for (const p of [{ lat: -8.3, lon: 116.4 }, { lat: -9, lon: 115.2 }, { lat: 1.2, lon: 103.8 }]) {
+    const q = R.mapPoint(v, 480, 600, p);
+    const back = R.mapLatLon(v, 480, 600, q.x, q.y);
+    assert.ok(Math.abs(back.lat - p.lat) < 1e-6 && Math.abs(back.lon - p.lon) < 1e-6, JSON.stringify(back));
+  }
+});

@@ -399,6 +399,7 @@ function postView(e) {
   if (e.cfg.mapsum) {
     // A journey's main places carry their names, drawn next to their pins.
     const map = e.cfg.mapsum.scope === 'journey' ? pinsOf(e.cfg).map(p => ({ ...p, label: stopName(e, p) })) : pinsOf(e.cfg);
+    if (e.cfg.mapsum.view && map.length) map.view = e.cfg.mapsum.view;
     Object.assign(v, { mapsum: e.cfg.mapsum, map, size: 'l', style: 'shadow', bg: e.cfg.bg || INTRO_BG,
       position: map.length ? 'top' : 'middle', text: e.cfg.text || mapsumText(e.cfg) });
   }
@@ -581,7 +582,8 @@ const dayPins = day => pinsOf(introFor(day) || { intro: { day } });
 // The center and zoom come from the page (rules.js mapView), so a click on the map
 // finds its pin.
 const MAP_W = MAP_BOX.w / 2, MAP_H = MAP_BOX.h / 2;
-const mapViewOf = pins => Rules.mapView(pins, MAP_W, MAP_H, { route: !!(pins[0] && pins[0].stop) });
+// A view you set by zooming and moving the map rides on its pins (pins.view); else all fit.
+const mapViewOf = pins => pins.view || Rules.mapView(pins, MAP_W, MAP_H, { route: !!(pins[0] && pins[0].stop) });
 function mapUrl(pins) {
   if (!pins || !pins.length) return null;
   const v = mapViewOf(pins);
@@ -2942,7 +2944,8 @@ async function makeReleaseFile(where, it, n, canvas, reuse) {
       const days = mapsumDays(e.cfg);
       return { scope: v.mapsum.scope, from: days[0], to: days[days.length - 1], pins: v.map.length,
         hidden: (e.cfg.hidden || []).length || undefined, sig: mapSig(v.map),
-        labels: v.map.some(p => p.label) ? v.map.map(p => p.label || '').join('|') : undefined };
+        labels: v.map.some(p => p.label) ? v.map.map(p => p.label || '').join('|') : undefined,
+        view: v.map.view ? `${v.map.view.lat},${v.map.view.lon},${v.map.view.zoom}` : undefined };
     })() : undefined,
     intro: v.intro ? {
       day: v.intro.day, pins: v.map.length, hidden: (e.cfg.hidden || []).length || undefined, sig: mapSig(v.map),
@@ -3755,6 +3758,7 @@ const mapEdit = { e: null, labels: [], pop: null };
 function openMapEditor(e) {
   mapEdit.e = e;
   mapEdit.pop = null;
+  mapEdit.last = null;
   lookupStopNames(e);
   $('#mapEditDlg').showModal();
   drawMapEditor();
@@ -3771,14 +3775,26 @@ function drawMapEditor() {
   ctx.fillStyle = '#dfe9e6';
   ctx.fillRect(0, 0, c.width, c.height);
   mapEdit.labels = [];
-  if (s.img) {
-    ctx.drawImage(s.img, 0, 0, c.width, c.height);
-    ctx.translate(-MAP_BOX.x, -MAP_BOX.y);
-    mapEdit.labels = drawPinLabels(ctx, pins);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const view = pins.length ? mapViewOf(pins) : null;
+  if (s.img) mapEdit.last = { img: s.img, view };
+  // While a new map loads (after zooming or moving), the last one stands in, scaled and
+  // moved to where it belongs; while dragging, the map follows the mouse.
+  const shown = mapEdit.last;
+  if (shown && view) {
+    const k = c.width / MAP_W, scale = 2 ** (view.zoom - shown.view.zoom);
+    const q = Rules.mapPoint(view, MAP_W, MAP_H, shown.view);
+    const d = mapEdit.drag || { dx: 0, dy: 0 };
+    ctx.drawImage(shown.img, (q.x + d.dx - MAP_W * scale / 2) * k, (q.y + d.dy - MAP_H * scale / 2) * k, c.width * scale, c.height * scale);
+    if (s.img) {
+      ctx.translate(-MAP_BOX.x + d.dx * k, -MAP_BOX.y + d.dy * k);
+      mapEdit.labels = mapEdit.drag ? [] : drawPinLabels(ctx, pins);
+      if (mapEdit.drag) drawPinLabels(ctx, pins);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
   }
+  $('#mapEditFit').disabled = !(e.cfg.mapsum && e.cfg.mapsum.view);
   const note = s.error ? `Map not loaded: ${s.error}` : s.loading ? 'Loading the map …' : '';
-  $('#mapEditNote').textContent = note || 'Click a pin or its name to rename it or take it off. Click anywhere else on the map to add a place there.';
+  $('#mapEditNote').textContent = note || 'Drag to move, wheel or ＋/− to zoom. Click a pin or its name to rename it or take it off; click anywhere else to add a place there.';
   // Places taken off, to bring back.
   const hidden = new Set(e.cfg.hidden || []);
   const off = pinsOf(e.cfg, { all: true }).filter(p => hidden.has(pinKey(p)));
@@ -3787,6 +3803,28 @@ function drawMapEditor() {
       onclick: () => editEntry(e, { hidden: (e.cfg.hidden || []).filter(k => k !== pinKey(p)) }) },
     `↺ ${stopName(e, p) || dayRangeDe(p.stop.from, p.stop.to)}`))] : []));
   renderMapPop();
+}
+
+// Zoomed or moved: the card shows the map like this (Fit all goes back to every place).
+function setMapView(view) {
+  const e = mapEdit.e;
+  if (!e) return;
+  mapEdit.pop = null;
+  const m = { ...e.cfg.mapsum };
+  if (view) m.view = view; else delete m.view;
+  editEntry(e, { mapsum: m });
+  drawMapEditor();
+}
+const editorView = () => mapViewOf(postView(mapEdit.e).map || []);
+// A point of the editor's canvas in the map's own pixels.
+function mapEditXY(ev) {
+  const r = $('#mapEditCanvas').getBoundingClientRect();
+  return { x: (ev.clientX - r.left) * MAP_W / r.width, y: (ev.clientY - r.top) * MAP_H / r.height };
+}
+function zoomMapEditor(dz, at) {
+  if (!mapEdit.e || !(postView(mapEdit.e).map || []).length) return;
+  const p = at || { x: MAP_W / 2, y: MAP_H / 2 };
+  setMapView(Rules.zoomAround(editorView(), MAP_W, MAP_H, p.x, p.y, dz));
 }
 
 // Where a click on the editor's map is: the pin (its head or its name tag), else the place.
@@ -3885,10 +3923,43 @@ function initPosts() {
     ev.currentTarget.style.cursor = hit ? 'pointer' : '';
     ev.currentTarget.title = hit ? (hit.journey ? 'Click to edit the map' : 'Click to leave this spot off the map') : '';
   });
-  $('#mapEditCanvas').addEventListener('click', clickMapEditor);
+  // A press that moves drags the map; one that doesn't is a click (a pin, or a new place).
+  const cv = $('#mapEditCanvas');
+  cv.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0 || !mapEdit.e) return;
+    mapEdit.press = { ...mapEditXY(ev) };
+    cv.setPointerCapture(ev.pointerId);
+  });
+  cv.addEventListener('pointermove', ev => {
+    const pr = mapEdit.press;
+    if (!pr) return;
+    const p = mapEditXY(ev), dx = p.x - pr.x, dy = p.y - pr.y;
+    if (!mapEdit.drag && Math.hypot(dx, dy) < 3) return;
+    if (!mapEdit.drag) { mapEdit.pop = null; renderMapPop(); }
+    mapEdit.drag = { dx, dy };
+    drawMapEditor();
+  });
+  cv.addEventListener('pointerup', ev => {
+    const pr = mapEdit.press, drag = mapEdit.drag;
+    mapEdit.press = mapEdit.drag = null;
+    if (!pr) return;
+    if (drag) setMapView(Rules.panBy(editorView(), MAP_W, MAP_H, drag.dx, drag.dy));
+    else clickMapEditor(ev);
+  });
+  cv.addEventListener('pointercancel', () => { mapEdit.press = mapEdit.drag = null; drawMapEditor(); });
+  let wheelAt = 0;
+  cv.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    if (Date.now() - wheelAt < 180 || !ev.deltaY) return; // one step per notch, not per pixel
+    wheelAt = Date.now();
+    zoomMapEditor(ev.deltaY < 0 ? 1 : -1, mapEditXY(ev));
+  }, { passive: false });
+  $('#mapEditIn').addEventListener('click', () => zoomMapEditor(1));
+  $('#mapEditOut').addEventListener('click', () => zoomMapEditor(-1));
+  $('#mapEditFit').addEventListener('click', () => setMapView(null));
   $('#mapEditCanvas').addEventListener('mousemove', ev => {
     if (!mapEdit.e) return;
-    ev.currentTarget.style.cursor = mapEditHit(ev).pin ? 'pointer' : 'crosshair';
+    ev.currentTarget.style.cursor = mapEdit.drag ? 'grabbing' : mapEditHit(ev).pin ? 'pointer' : 'crosshair';
   });
   $('#mapEditFind').addEventListener('submit', async ev => {
     ev.preventDefault();

@@ -988,3 +988,7 @@ img.thumb-failed { background: #2b3f3e; }
 #mapEditDlg .map-pop .btns { display: flex; gap: 6px; justify-content: flex-end; margin: 0; }
 #mapEditDlg .map-pop .danger { margin-right: auto; color: #b3261e; }
 #mapEditDlg .map-off { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#mapEditDlg .map-zoom { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 4px; }
+#mapEditDlg .map-zoom button { width: 36px; height: 36px; padding: 0; font-size: 20px; line-height: 1; border-radius: 10px; background: #fff; box-shadow: 0 2px 8px rgba(12, 53, 50, .25); }
+#mapEditDlg .map-zoom button:disabled { opacity: .45; }
+#mapEditCanvas { touch-action: none; }

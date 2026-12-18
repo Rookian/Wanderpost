@@ -216,8 +216,22 @@ function mapPoint(view, w, h, p) {
 function mapLatLon(view, w, h, x, y) {
   const k = 256 * 2 ** view.zoom;
   const mx = mercX(view.lon) + (x - w / 2) / k, my = mercY(view.lat) + (y - h / 2) / k;
-  return { lat: unMercY(my), lon: ((mx * 360 + 540) % 360) - 180 };
+  return { lat: unMercY(my), lon: ((mx * 360 + 360) % 360) - 180 };
 }
+// The view zoomed by dz steps so the place under (x, y) stays where it is (mouse wheel).
+function zoomAround(view, w, h, x, y, dz) {
+  const zoom = Math.max(1, Math.min(18, view.zoom + dz));
+  if (zoom === view.zoom) return view;
+  const k = 256 * 2 ** zoom, p = mapLatLon(view, w, h, x, y);
+  const cx = mercX(p.lon) - (x - w / 2) / k, cy = mercY(p.lat) - (y - h / 2) / k;
+  return { lat: round5(unMercY(cy)), lon: round5(((cx * 360 + 360) % 360) - 180), zoom };
+}
+// The view moved by dragging the map dx, dy pixels (the map follows the mouse).
+function panBy(view, w, h, dx, dy) {
+  const c = mapLatLon(view, w, h, w / 2 - dx, h / 2 - dy);
+  return { lat: round5(c.lat), lon: round5(c.lon), zoom: view.zoom };
+}
+const round5 = v => Math.round(v * 1e5) / 1e5;
 // The pin a click at (x, y) on the map is on: its marker stands above its spot.
 // Index into pins, or -1.
 function pinAtPoint(view, w, h, pins, x, y, reach = 22) {
@@ -326,7 +340,7 @@ function journeyDays(files) {
   }
 
   const api = {
-    timeOrder, journeyStops, journeyDays, kmBetween, mapView, mapPoint, mapLatLon, pinAtPoint, areaName, insertStops,
+    timeOrder, journeyStops, journeyDays, kmBetween, mapView, mapPoint, mapLatLon, zoomAround, panBy, pinAtPoint, areaName, insertStops,
     addDays, daysBetween, weekStart, shortDay, dayRangeDe,
     pinKey, MAX_PINS, thinPins, mapSig, PIN_ALPHABET, encodePins, decodePins,
     mediaCount, plural, emptyIntros, partStartDay, releaseParts,
