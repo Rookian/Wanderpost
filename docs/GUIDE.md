@@ -169,10 +169,10 @@ Click a post to edit it on the right.
   leave it off, or change its name. **✍ Write the caption from the route** writes e.g.
   "2 Monate durch Indonesien, Malaysia und Thailand: Bali → Lombok → Labuan Bajo → …",
   to change or replace with your own text.
-  Each place's name is written next to its pin on the map: its island (from OpenStreetMap),
-  else its town or region; the name field offers all three, or type your own. **＋ Add** puts
-  a place you type (e.g. "Gili Air") on the map, where it makes the shortest detour in the
-  route. A click on a pin in the preview takes it off the map (Undo in the message).
+  Each place's name is written next to its pin: its island (from OpenStreetMap), else its
+  town or region. **🗺 Edit the map** (or a click on the preview's map) opens the map big:
+  click a pin or its name to rename it or take it off; click anywhere else to add a place
+  there; or find one by name above the map. Places taken off are listed below it to bring back.
 - **🗺 Day intros for all days:** a day intro in front of every day of the release that has
   none yet, in one go (days whose intro is in an earlier release continue without a new one).
 - **🗺 Map summary:** opens the release: it goes in front of the release's first post and

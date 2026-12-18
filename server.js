@@ -1137,9 +1137,12 @@ function lookupArea(lat, lon) {
   const job = areaQueue.then(async () => {
     const again = loadPlaces()[key];
     if (again) return again;
-    const [island, place] = await Promise.all([overpassIsland(lat, lon), lookupPlace(lat, lon)]);
+    // OpenStreetMap's island lookup is often slow or busy: then the town or region names
+    // the place for now, and the island is asked for again next time (not kept).
+    const [island, place] = await Promise.all([overpassIsland(lat, lon).catch(() => null), lookupPlace(lat, lon)]);
     const [town = '', region = ''] = String(place.name || '').split(',').map(x => x.trim());
-    const area = { island, town, region, country: place.country || '' };
+    const area = { island: island || '', town, region, country: place.country || '' };
+    if (island === null) return area;
     const all = loadPlaces();
     all[key] = area;
     await writeJsonAtomic(PLACES_FILE, all);

@@ -328,6 +328,21 @@
   </dialog>
 
   <!-- A collage of two to four photos as one post (collage.js). -->
+  <dialog id="mapEditDlg">
+    <h2>The journey's map</h2>
+    <form id="mapEditFind" class="map-find">
+      <input placeholder="Find a place by name, e.g. Gili Air" aria-label="Find a place by name">
+      <button type="submit">＋ Add</button>
+    </form>
+    <div class="map-edit">
+      <canvas id="mapEditCanvas" width="960" height="1200"></canvas>
+      <div id="mapEditPop" class="map-pop" hidden></div>
+    </div>
+    <p id="mapEditNote" class="muted"></p>
+    <div id="mapEditOff" class="map-off"></div>
+    <div class="btns"><button id="mapEditDone" class="primary">Done</button></div>
+  </dialog>
+
   <dialog id="collageDlg">
     <h2 id="collageTitle">New collage</h2>
     <div class="collage-grid">

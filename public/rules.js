@@ -212,6 +212,12 @@ function mapPoint(view, w, h, p) {
   const k = 256 * 2 ** view.zoom;
   return { x: w / 2 + (mercX(p.lon) - mercX(view.lon)) * k, y: h / 2 + (mercY(p.lat) - mercY(view.lat)) * k };
 }
+// The place at a point of that map (the other way round from mapPoint).
+function mapLatLon(view, w, h, x, y) {
+  const k = 256 * 2 ** view.zoom;
+  const mx = mercX(view.lon) + (x - w / 2) / k, my = mercY(view.lat) + (y - h / 2) / k;
+  return { lat: unMercY(my), lon: ((mx * 360 + 540) % 360) - 180 };
+}
 // The pin a click at (x, y) on the map is on: its marker stands above its spot.
 // Index into pins, or -1.
 function pinAtPoint(view, w, h, pins, x, y, reach = 22) {
@@ -320,7 +326,7 @@ function journeyDays(files) {
   }
 
   const api = {
-    timeOrder, journeyStops, journeyDays, kmBetween, mapView, mapPoint, pinAtPoint, areaName, insertStops,
+    timeOrder, journeyStops, journeyDays, kmBetween, mapView, mapPoint, mapLatLon, pinAtPoint, areaName, insertStops,
     addDays, daysBetween, weekStart, shortDay, dayRangeDe,
     pinKey, MAX_PINS, thinPins, mapSig, PIN_ALPHABET, encodePins, decodePins,
     mediaCount, plural, emptyIntros, partStartDay, releaseParts,

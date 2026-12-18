@@ -8,7 +8,8 @@ listed by date rather than by version number. The project started in October 202
 
 ### Added
 - Journey summary map: every place's name next to its pin (island, town or region, from
-  OpenStreetMap; changeable), places added by name, and a click on a pin takes it off.
+  OpenStreetMap), and its places edited right on the map (🗺 Edit the map): rename or take
+  off by clicking a pin, add by clicking where it is or by its name. No more list of places.
 - **🌍 Journey summary** in the release's bar (Pick), a post at the start of the release: the main places of the whole journey numbered on one
   map and joined in their order, with names you can change and a caption written from the
   route.

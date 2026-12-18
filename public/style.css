@@ -976,5 +976,15 @@ img.thumb-failed { background: #2b3f3e; }
 /* Journey summary: a main place's name can be changed in the list */
 .spot .stop-name { border: 1px solid transparent; background: transparent; padding: 2px 6px; border-radius: 6px; font: inherit; font-weight: 600; min-width: 0; flex: 1; }
 .spot .stop-name:hover, .spot .stop-name:focus { border-color: var(--line); background: #fff; outline: none; }
-#mapsumInfo .add-place { display: flex; gap: 6px; margin-top: 8px; }
-#mapsumInfo .add-place input { flex: 1; min-width: 0; }
+
+/* The journey's map, big, to edit right on it */
+#mapEditDlg { width: min(560px, 96vw); }
+#mapEditDlg .map-find { display: flex; gap: 6px; margin-bottom: 10px; }
+#mapEditDlg .map-find input { flex: 1; min-width: 0; }
+#mapEditDlg .map-edit { position: relative; width: min(100%, 52vh); margin: 0 auto; }
+#mapEditCanvas { display: block; width: 100%; height: auto; border-radius: 14px; cursor: crosshair; }
+#mapEditDlg .map-pop { position: absolute; width: 240px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+  background: #fff; border-radius: 12px; box-shadow: 0 10px 30px rgba(12, 53, 50, .3); }
+#mapEditDlg .map-pop .btns { display: flex; gap: 6px; justify-content: flex-end; margin: 0; }
+#mapEditDlg .map-pop .danger { margin-right: auto; color: #b3261e; }
+#mapEditDlg .map-off { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

@@ -641,6 +641,7 @@ function redrawMaps() {
     for (const e of posts.entries) if (isMapPost(e)) refreshCard(e);
     const cur = curEntry();
     if (isMapPost(cur)) { drawPostPreview(); renderEditor(); }
+    if ($('#mapEditDlg').open) drawMapEditor();
   });
 }
 const redrawIntros = () => redrawMaps();
@@ -697,7 +698,7 @@ function drawPinLabels(ctx, pins) {
       .filter(r => r.x >= x + 8 && r.x + r.w <= x + w - 8 && r.y >= y + 8 && r.y + r.h <= y + h - 8);
     const r = spots.find(c => !hits(c)) || spots[0];
     if (!r) return;
-    placed.push(r);
+    placed.push({ ...r, i });
     ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
     ctx.beginPath();
     ctx.roundRect(r.x, r.y, r.w, r.h, 14);
@@ -705,6 +706,7 @@ function drawPinLabels(ctx, pins) {
     ctx.fillStyle = '#0c3532';
     ctx.fillText(p.label, r.x + 14, r.y + bh / 2 + 1, 420);
   });
+  return placed;
 }
 
 // Pins for the own map page's link: Google's polyline encoding (lat/lon × 1e5, delta,
@@ -1483,7 +1485,8 @@ function renderEditor() {
   if (isMapsum) renderMapsumInfo(e);
   // A journey's places are listed even when there is one: its name can be changed there.
   const isJourney = isMapsum && e.cfg.mapsum.scope === 'journey';
-  $('#spotsField').hidden = !(isIntro || isMapsum) || pinsOf(e.cfg, { all: true }).length < (isJourney ? 1 : 2) || !!(e.cfg.noLocation);
+  // A journey's places are edited on its map (🗺 Edit the map), not in a list.
+  $('#spotsField').hidden = !(isIntro || isMapsum) || isJourney || pinsOf(e.cfg, { all: true }).length < 2 || !!(e.cfg.noLocation);
   if (!$('#spotsField').hidden) renderSpots(e);
   $('#collageField').hidden = !isCollage;
   if (isCollage) $('#collageInfo').textContent = `${e.cfg.collage.images.length} photos · ${collageTemplate(e.cfg.collage.tpl).name.toLowerCase()}`;
@@ -1976,12 +1979,7 @@ function renderJourneyInfo(e) {
       el('button', { class: 'linkbtn', onclick: () => { mapState(pins, { retry: true }); renderEditor(); redrawMaps(); } }, '↻ Load map again')) : null,
     s.loading ? el('div', { class: 'muted' }, 'Loading the map from Google Maps …') : null,
     pins.length ? el('button', { onclick: () => writeJourneyCaption(e) }, '✍ Write the caption from the route') : null,
-    isNew(e) ? el('form', { class: 'add-place', onsubmit: ev => {
-      ev.preventDefault();
-      addJourneyPlace(e, ev.target.elements.q.value);
-    } }, el('input', { name: 'q', placeholder: 'Add a place, e.g. Gili Air', 'aria-label': 'Add a place' }),
-    el('button', { type: 'submit' }, '＋ Add')) : null,
-    pins.length ? el('div', { class: 'muted' }, 'Click a pin on the map to take it off.') : null,
+    isNew(e) && pins.length ? el('button', { class: 'primary', onclick: () => openMapEditor(e) }, '🗺 Edit the map') : null,
   ].filter(Boolean));
   lookupStopNames(e);
 }
@@ -3731,30 +3729,174 @@ function pinUnder(ev) {
   const px = (ev.clientX - r.left) * 1080 / r.width, py = (ev.clientY - r.top) * 1920 / r.height;
   const mx = (px - MAP_BOX.x) * MAP_W / MAP_BOX.w, my = (py - MAP_BOX.y) * MAP_H / MAP_BOX.h;
   if (mx < 0 || my < 0 || mx > MAP_W || my > MAP_H) return null;
+  if (e.cfg.mapsum && e.cfg.mapsum.scope === 'journey') return { e, journey: true };
   const i = Rules.pinAtPoint(mapViewOf(pins), MAP_W, MAP_H, pins, mx, my);
   return i < 0 ? null : { e, pin: pins[i], left: pins.length };
 }
 
-// A click on a pin of the preview's map leaves that place off the map (Undo in the message).
-function hidePinOnMap(ev) {
+// A click on the preview's map: a journey's map opens big to edit; on a day's map a
+// click on a pin leaves that spot off (Undo in the message).
+function clickPreviewMap(ev) {
   const hit = pinUnder(ev);
   if (!hit) return;
+  if (hit.journey) { openMapEditor(hit.e); return; }
   if (hit.left <= 1) { toast('Leave at least one place on the map'); return; }
   const { e, pin } = hit;
-  const before = { hidden: e.cfg.hidden, mapsum: e.cfg.mapsum };
-  const name = pin.stop ? stopName(e, pin) : '';
-  if (pin.stop) dropJourneyPin(e, pin);
-  else editEntry(e, { hidden: [...(e.cfg.hidden || []), pinKey(pin)] });
-  toast(`${name || 'Place'} taken off the map`, { label: 'Undo', run: () => editEntry(e, before) });
+  const before = e.cfg.hidden;
+  editEntry(e, { hidden: [...(before || []), pinKey(pin)] });
+  toast('Spot taken off the map', { label: 'Undo', run: () => editEntry(e, { hidden: before }) });
+}
+
+// ---------- the journey's map, big, to edit right on it ----------
+// Click a pin or its name: rename it or take it off. Click anywhere else: add a place
+// there. Places taken off are listed below the map to bring back.
+const mapEdit = { e: null, labels: [], pop: null };
+
+function openMapEditor(e) {
+  mapEdit.e = e;
+  mapEdit.pop = null;
+  lookupStopNames(e);
+  $('#mapEditDlg').showModal();
+  drawMapEditor();
+}
+
+// The map editor's canvas has the post's own map pixels (MAP_BOX), shown at half size.
+function drawMapEditor() {
+  const e = mapEdit.e;
+  if (!e || !$('#mapEditDlg').open) return;
+  const c = $('#mapEditCanvas'), ctx = c.getContext('2d');
+  const pins = postView(e).map || [];
+  const s = pins.length ? mapState(pins) : {};
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#dfe9e6';
+  ctx.fillRect(0, 0, c.width, c.height);
+  mapEdit.labels = [];
+  if (s.img) {
+    ctx.drawImage(s.img, 0, 0, c.width, c.height);
+    ctx.translate(-MAP_BOX.x, -MAP_BOX.y);
+    mapEdit.labels = drawPinLabels(ctx, pins);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  const note = s.error ? `Map not loaded: ${s.error}` : s.loading ? 'Loading the map …' : '';
+  $('#mapEditNote').textContent = note || 'Click a pin or its name to rename it or take it off. Click anywhere else on the map to add a place there.';
+  // Places taken off, to bring back.
+  const hidden = new Set(e.cfg.hidden || []);
+  const off = pinsOf(e.cfg, { all: true }).filter(p => hidden.has(pinKey(p)));
+  $('#mapEditOff').replaceChildren(...(off.length ? [el('span', { class: 'muted' }, 'Taken off: '),
+    ...off.map(p => el('button', { class: 'chip', title: 'Put it back on the map',
+      onclick: () => editEntry(e, { hidden: (e.cfg.hidden || []).filter(k => k !== pinKey(p)) }) },
+    `↺ ${stopName(e, p) || dayRangeDe(p.stop.from, p.stop.to)}`))] : []));
+  renderMapPop();
+}
+
+// Where a click on the editor's map is: the pin (its head or its name tag), else the place.
+function mapEditHit(ev) {
+  const e = mapEdit.e, pins = postView(e).map || [];
+  const c = $('#mapEditCanvas'), r = c.getBoundingClientRect();
+  const bx = (ev.clientX - r.left) * c.width / r.width, by = (ev.clientY - r.top) * c.height / r.height;
+  const tag = mapEdit.labels.find(t => bx >= t.x - MAP_BOX.x && bx <= t.x - MAP_BOX.x + t.w && by >= t.y - MAP_BOX.y && by <= t.y - MAP_BOX.y + t.h);
+  const mx = bx * MAP_W / MAP_BOX.w, my = by * MAP_H / MAP_BOX.h;
+  const view = mapViewOf(pins);
+  const i = tag ? tag.i : Rules.pinAtPoint(view, MAP_W, MAP_H, pins, mx, my);
+  return { pin: i >= 0 ? pins[i] : null, at: Rules.mapLatLon(view, MAP_W, MAP_H, mx, my), x: ev.clientX - r.left, y: ev.clientY - r.top };
+}
+
+function clickMapEditor(ev) {
+  const e = mapEdit.e;
+  if (!e || !mapState(postView(e).map || []).img) return;
+  const hit = mapEditHit(ev);
+  mapEdit.pop = hit.pin ? { kind: 'pin', pin: hit.pin, x: hit.x, y: hit.y }
+    : { kind: 'add', at: hit.at, x: hit.x, y: hit.y, name: '' };
+  renderMapPop();
+  if (mapEdit.pop.kind === 'add') {
+    // Its name to start with: the island, town or region there.
+    const pop = mapEdit.pop;
+    api(`/api/area?lat=${hit.at.lat.toFixed(5)}&lon=${hit.at.lon.toFixed(5)}`).then(({ area }) => {
+      if (mapEdit.pop !== pop) return;
+      pop.area = area;
+      const input = $('#mapEditPop input');
+      if (input && !input.value) input.value = Rules.areaName(area);
+      renderMapPop({ keepInput: true });
+    }).catch(() => {});
+  }
+}
+
+// The small box at the click: a name and what to do.
+function renderMapPop({ keepInput = false } = {}) {
+  const box = $('#mapEditPop'), pop = mapEdit.pop, e = mapEdit.e;
+  if (!pop || !e) { box.hidden = true; box.replaceChildren(); return; }
+  const typed = keepInput && $('#mapEditPop input') ? $('#mapEditPop input').value : null;
+  const area = pop.kind === 'pin' ? posts.areas.get(geoKey(pop.pin)) : pop.area;
+  const options = [...new Set(['island', 'town', 'region'].map(f => (area || {})[f]).filter(Boolean))];
+  const input = el('input', { list: 'mapEditNames', 'aria-label': 'Name of the place',
+    value: typed != null ? typed : pop.kind === 'pin' ? stopName(e, pop.pin) : pop.name,
+    placeholder: pop.kind === 'pin' ? 'Name …' : 'Looking up the name …' });
+  const save = () => {
+    const name = input.value.trim();
+    if (pop.kind === 'pin') {
+      editEntry(e, { mapsum: { ...e.cfg.mapsum, names: { ...(e.cfg.mapsum.names || {}), [pinKey(pop.pin)]: name || undefined } } });
+    } else {
+      const k = pinKey(pop.at);
+      const m = e.cfg.mapsum;
+      editEntry(e, { mapsum: { ...m, added: [...(m.added || []), { lat: Math.round(pop.at.lat * 1e5) / 1e5, lon: Math.round(pop.at.lon * 1e5) / 1e5 }],
+        names: name ? { ...(m.names || {}), [k]: name } : m.names } });
+      if (pop.area) posts.areas.set(geoKey(pop.at), pop.area);
+    }
+    mapEdit.pop = null;
+    drawMapEditor();
+  };
+  const remove = () => {
+    const pins = postView(e).map || [];
+    if (pins.length <= 1) { toast('Leave at least one place on the map'); return; }
+    const before = { hidden: e.cfg.hidden, mapsum: e.cfg.mapsum };
+    const name = stopName(e, pop.pin);
+    dropJourneyPin(e, pop.pin);
+    mapEdit.pop = null;
+    drawMapEditor();
+    toast(`${name || 'Place'} taken off the map`, { label: 'Undo', run: () => editEntry(e, before) });
+  };
+  input.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') { ev.preventDefault(); save(); }
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); mapEdit.pop = null; renderMapPop(); }
+  });
+  box.replaceChildren(
+    el('datalist', { id: 'mapEditNames' }, ...options.map(n => el('option', { value: n }))),
+    el('div', { class: 'muted' }, pop.kind === 'pin'
+      ? (pop.pin.stop.added ? 'Added by you' : `${dayRangeDe(pop.pin.stop.from, pop.pin.stop.to)} · ${pop.pin.stop.days} day${pop.pin.stop.days === 1 ? '' : 's'}`)
+      : 'A new place here'),
+    input,
+    el('div', { class: 'btns' },
+      pop.kind === 'pin' ? el('button', { class: 'danger', onclick: remove }, 'Take off') : null,
+      el('button', { onclick: () => { mapEdit.pop = null; renderMapPop(); } }, 'Cancel'),
+      el('button', { class: 'primary', onclick: save }, pop.kind === 'pin' ? 'Rename' : 'Add')),
+  );
+  box.hidden = false;
+  // Next to the click, inside the map.
+  const c = $('#mapEditCanvas').getBoundingClientRect();
+  box.style.left = `${Math.max(4, Math.min(pop.x + 12, c.width - 244))}px`;
+  box.style.top = `${Math.max(4, Math.min(pop.y + 12, c.height - 150))}px`;
+  if (!keepInput) setTimeout(() => input.focus(), 0);
 }
 
 function initPosts() {
-  $('#postCanvas').addEventListener('click', hidePinOnMap);
+  $('#postCanvas').addEventListener('click', clickPreviewMap);
   $('#postCanvas').addEventListener('mousemove', ev => {
     const hit = pinUnder(ev);
     ev.currentTarget.style.cursor = hit ? 'pointer' : '';
-    ev.currentTarget.title = hit ? 'Click to leave this place off the map' : '';
+    ev.currentTarget.title = hit ? (hit.journey ? 'Click to edit the map' : 'Click to leave this spot off the map') : '';
   });
+  $('#mapEditCanvas').addEventListener('click', clickMapEditor);
+  $('#mapEditCanvas').addEventListener('mousemove', ev => {
+    if (!mapEdit.e) return;
+    ev.currentTarget.style.cursor = mapEditHit(ev).pin ? 'pointer' : 'crosshair';
+  });
+  $('#mapEditFind').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const q = $('#mapEditFind input');
+    if (mapEdit.e && q.value.trim()) { await addJourneyPlace(mapEdit.e, q.value); q.value = ''; drawMapEditor(); }
+  });
+  $('#mapEditDone').addEventListener('click', () => { mapEdit.pop = null; $('#mapEditDlg').close(); });
+  $('#mapEditDlg').addEventListener('close', () => { mapEdit.e = null; mapEdit.pop = null; renderMapPop(); });
   for (const c of BG_COLORS) {
     $('#pBg').append(el('button', { 'data-v': c, title: c, style: `background:${c}`, onclick: () => editPost({ bg: c }) }));
   }

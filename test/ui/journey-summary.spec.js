@@ -1,15 +1,37 @@
 'use strict';
-/* global postView, curEntry, Rules, mapViewOf, MAP_W, MAP_H, MAP_BOX, $ */
+/* global postView, curEntry, Rules, mapViewOf, MAP_W, MAP_H, $ */
 // A journey summary: the main places of the whole journey numbered on one map, joined in
-// their order, with a caption written from the route.
+// their order, with a caption written from the route; its places are edited on the map.
 const { test, expect } = require('./fixtures');
 
-test('journey summary: main places, names, a caption from the route', async ({ page, app }) => {
-  // The place lookup (OpenStreetMap / Google) answers with a town.
-  await page.route('**/api/place?*', route => route.fulfill({ json: { place: { name: 'Senaru, West Nusa Tenggara', poi: '', country: 'Indonesia' }, provider: 'osm' } }));
-  await page.route('**/api/area?*', route => route.fulfill({ json: { area: { island: '', town: 'Senaru', region: 'West Nusa Tenggara', country: 'Indonesia' } } }));
+// A map picture, as Google would send it (no key in tests).
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+async function stubMaps(page, area) {
   const maps = [];
-  page.on('request', r => { if (r.url().includes('/daymap')) maps.push(r.url()); });
+  await page.route('**/daymap?*', route => { maps.push(route.request().url()); return route.fulfill({ body: PNG, contentType: 'image/png' }); });
+  await page.route('**/api/area?*', route => {
+    const lat = Number(new URL(route.request().url()).searchParams.get('lat'));
+    return route.fulfill({ json: { area: area(lat) } });
+  });
+  return maps;
+}
+const SENARU = { island: '', town: 'Senaru', region: 'West Nusa Tenggara', country: 'Indonesia' };
+const labels = page => page.evaluate(() => postView(curEntry()).map.map(p => p.label));
+
+// A point of the editor's map in the page: a pin's head, or a place (lat, lon).
+async function mapEditPoint(page, { label, at }) {
+  return page.evaluate(([label, at]) => {
+    const pins = postView(curEntry()).map;
+    const view = mapViewOf(pins);
+    const q = Rules.mapPoint(view, MAP_W, MAP_H, at || pins.find(p => p.label === label));
+    const r = $('#mapEditCanvas').getBoundingClientRect();
+    return { x: r.left + q.x * r.width / MAP_W, y: r.top + (q.y - (at ? 0 : 18)) * r.height / MAP_H };
+  }, [label || null, at || null]);
+}
+
+test('journey summary: main places, names, a caption from the route', async ({ page, app }) => {
+  const maps = await stubMaps(page, () => SENARU);
   await page.goto(app.url);
   await page.getByRole('button', { name: 'New release' }).click();
   await page.keyboard.press('p');
@@ -18,28 +40,35 @@ test('journey summary: main places, names, a caption from the route', async ({ p
   await page.locator('#pickBar button', { hasText: 'Journey summary' }).click();
   await expect(page.locator('#tabArrange')).toHaveClass(/\bon\b/);
 
-  // At the start of the release, its editor on the right.
+  // At the start of the release, its editor on the right, without a list of places.
   const first = page.locator('#gallery .gsec-new .card[data-key]').first();
   await expect(first).toHaveAttribute('data-key', /^txt:/);
   await expect(page.locator('#mapsumInfo')).toContainText('1 main place');
-  // All seven files are within a few km of each other: one place, two days.
-  await expect(page.locator('#spotsInfo .spot')).toHaveCount(1);
-  await expect(page.locator('#spotsInfo .spot .when')).toContainText('2 days');
-  await expect(page.locator('#spotsInfo .stop-name')).toHaveValue('Senaru');
-  // Its map is the numbered route map.
-  await expect.poll(() => maps.some(u => u.includes('route=1'))).toBe(true);
+  await expect(page.locator('#spotsField')).toBeHidden();
+  // All seven files are within a few km of each other: one place, named by its town.
+  await expect.poll(() => labels(page)).toEqual(['Senaru']);
+  // Its map is the numbered route map, with its center and zoom from the page.
+  await expect.poll(() => maps.some(u => u.includes('route=1') && /[?&]c=-?[\d.]+,-?[\d.]+&z=\d+/.test(u))).toBe(true);
 
   await page.locator('#mapsumInfo button', { hasText: 'Write the caption from the route' }).click();
   await expect(page.locator('#pCaption')).toHaveValue('2 Tage durch Indonesien: Senaru.');
 
-  // A name of your own counts for the caption.
-  await page.locator('#spotsInfo .stop-name').fill('Rinjani');
-  await page.locator('#spotsInfo .stop-name').press('Enter');
+  // Renamed right on the map: a click on the pin, a new name.
+  await page.locator('#mapsumInfo button', { hasText: 'Edit the map' }).click();
+  await expect(page.locator('#mapEditDlg')).toBeVisible();
+  const pin = await mapEditPoint(page, { label: 'Senaru' });
+  await page.mouse.click(pin.x, pin.y);
+  await expect(page.locator('#mapEditPop')).toContainText('2 days');
+  await page.locator('#mapEditPop input').fill('Rinjani');
+  await page.locator('#mapEditPop input').press('Enter');
+  await expect.poll(() => labels(page)).toEqual(['Rinjani']);
+  await page.locator('#mapEditDone').click();
   await page.locator('#mapsumInfo button', { hasText: 'Write the caption from the route' }).click();
   await expect(page.locator('#pCaption')).toHaveValue('2 Tage durch Indonesien: Rinjani.');
 });
 
 test('journey summary also in a release with nothing picked yet', async ({ page, app }) => {
+  await stubMaps(page, () => SENARU);
   await page.goto(app.url);
   await page.getByRole('button', { name: 'New release' }).click();
   await page.locator('#pickBar button', { hasText: 'Journey summary' }).click();
@@ -47,52 +76,43 @@ test('journey summary also in a release with nothing picked yet', async ({ page,
   await expect(page.locator('#mapsumInfo')).toContainText('1 main place');
 });
 
-// A journey's map: its places named next to their pins, one added by name, one taken off
-// by a click on its pin (and back with Undo).
-test('journey map: labels, add a place, click a pin to take it off', async ({ page, app }) => {
-  await page.route('**/api/area?*', route => {
-    const lat = Number(new URL(route.request().url()).searchParams.get('lat'));
-    const area = lat > -8.33
-      ? { island: 'Gili Air', town: 'Gili Indah', region: 'West Nusa Tenggara', country: 'Indonesia' }
-      : { island: 'Lombok', town: 'Senaru', region: 'West Nusa Tenggara', country: 'Indonesia' };
-    return route.fulfill({ json: { area } });
-  });
-  await page.route('**/api/find-place?*', route => route.fulfill({ json: { place: { name: 'Gili Air, Indonesien', lat: -8.36, lon: 116.08 } } }));
-  // A map picture, as Google would send it (no key in tests).
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-  const maps = [];
-  await page.route('**/daymap?*', route => { maps.push(route.request().url()); return route.fulfill({ body: png, contentType: 'image/png' }); });
+// On the map: named by island, a place added where you click, one found by name, one taken
+// off (and back), all by clicking on the map.
+test('journey map: add, rename and take off places right on the map', async ({ page, app }) => {
+  await stubMaps(page, lat => lat > -8.2
+    ? { island: 'Gili Air', town: 'Gili Indah', region: 'West Nusa Tenggara', country: 'Indonesia' }
+    : { island: 'Lombok', town: 'Senaru', region: 'West Nusa Tenggara', country: 'Indonesia' });
+  await page.route('**/api/find-place?*', route => route.fulfill({ json: { place: { name: 'Kuta, Lombok', lat: -8.89, lon: 116.28 } } }));
   await page.goto(app.url);
   await page.getByRole('button', { name: 'New release' }).click();
   await page.locator('#pickBar button', { hasText: 'Journey summary' }).click();
+  await expect.poll(() => labels(page)).toEqual(['Lombok']);
 
-  // Named by its island; its town and region to choose from.
-  await expect(page.locator('#spotsInfo .stop-name')).toHaveValue('Lombok');
-  await expect(page.locator('#spotsInfo datalist option')).toHaveCount(3);
-  // The map has its center and zoom from the page, so the page knows where the pins are.
-  await expect.poll(() => maps.some(u => /[?&]c=-?[\d.]+,-?[\d.]+&z=\d+/.test(u))).toBe(true);
-  // The name is drawn next to the pin on the post.
-  await expect.poll(() => page.evaluate(() => postView(curEntry()).map.map(p => p.label))).toEqual(['Lombok']);
+  // A click on the preview's map opens it big.
+  const box = await page.locator('#postCanvas').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.6);
+  await expect(page.locator('#mapEditDlg')).toBeVisible();
 
-  // Add a place by its name: it goes on the map and into the list.
-  await page.locator('#mapsumInfo .add-place input').fill('Gili Air');
-  await page.locator('#mapsumInfo .add-place button').click();
-  await expect(page.locator('#spotsInfo .spot')).toHaveCount(2);
-  await expect(page.locator('#spotsInfo .spot', { hasText: 'added by you' }).locator('.stop-name')).toHaveValue('Gili Air');
-  await expect.poll(() => page.evaluate(() => postView(curEntry()).map.map(p => p.label).sort())).toEqual(['Gili Air', 'Lombok']);
+  // A click on an empty spot: a new place there, named by its island.
+  const pins = await page.evaluate(() => postView(curEntry()).map.map(p => ({ lat: p.lat, lon: p.lon })));
+  const spot = await mapEditPoint(page, { at: { lat: pins[0].lat + 0.3, lon: pins[0].lon - 0.3 } });
+  await page.mouse.click(spot.x, spot.y);
+  await expect(page.locator('#mapEditPop')).toContainText('A new place here');
+  await expect(page.locator('#mapEditPop input')).toHaveValue('Gili Air');
+  await page.locator('#mapEditPop button', { hasText: 'Add' }).click();
+  await expect.poll(() => labels(page).then(l => l.sort())).toEqual(['Gili Air', 'Lombok']);
 
-  // A click on the pin of Lombok in the preview takes it off; Undo brings it back.
-  const at = await page.evaluate(() => {
-    const pins = postView(curEntry()).map;
-    const i = pins.findIndex(p => p.label === 'Lombok');
-    const q = Rules.mapPoint(mapViewOf(pins), MAP_W, MAP_H, pins[i]);
-    const r = $('#postCanvas').getBoundingClientRect();
-    const px = MAP_BOX.x + q.x * MAP_BOX.w / MAP_W, py = MAP_BOX.y + (q.y - 18) * MAP_BOX.h / MAP_H;
-    return { x: r.left + px * r.width / 1080, y: r.top + py * r.height / 1920 };
-  });
-  await page.mouse.click(at.x, at.y);
-  await expect(page.locator('#toast')).toContainText('Lombok taken off the map');
-  await expect.poll(() => page.evaluate(() => postView(curEntry()).map.map(p => p.label))).toEqual(['Gili Air']);
-  await page.locator('#toast .toast-act').click();
-  await expect.poll(() => page.evaluate(() => postView(curEntry()).map.length)).toBe(2);
+  // One found by its name.
+  await page.locator('#mapEditFind input').fill('Kuta Lombok');
+  await page.locator('#mapEditFind button').click();
+  await expect.poll(() => labels(page).then(l => l.sort())).toEqual(['Gili Air', 'Kuta Lombok', 'Lombok']);
+
+  // Taken off with a click on its pin, listed below the map, and put back from there.
+  const lombok = await mapEditPoint(page, { label: 'Lombok' });
+  await page.mouse.click(lombok.x, lombok.y);
+  await page.locator('#mapEditPop button', { hasText: 'Take off' }).click();
+  await expect.poll(() => labels(page).then(l => l.sort())).toEqual(['Gili Air', 'Kuta Lombok']);
+  await expect(page.locator('#mapEditOff')).toContainText('Lombok');
+  await page.locator('#mapEditOff button', { hasText: 'Lombok' }).click();
+  await expect.poll(() => labels(page).then(l => l.sort())).toEqual(['Gili Air', 'Kuta Lombok', 'Lombok']);
 });
