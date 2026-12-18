@@ -47,8 +47,9 @@ test('journey summary: main places, names, a caption from the route', async ({ p
   await expect(page.locator('#spotsField')).toBeHidden();
   // All seven files are within a few km of each other: one place, named by its town.
   await expect.poll(() => labels(page)).toEqual(['Senaru']);
-  // Its map is the numbered route map, with its center and zoom from the page.
-  await expect.poll(() => maps.some(u => u.includes('route=1') && /[?&]c=-?[\d.]+,-?[\d.]+&z=\d+/.test(u))).toBe(true);
+  // Its map is land and sea only, at the center and zoom from the page: the route and its
+  // numbered pins are drawn by the page, so they follow zooming at once.
+  await expect.poll(() => maps.some(u => u.includes('bare=1') && !u.includes('&p=') && /[?&]c=-?[\d.]+,-?[\d.]+&z=\d+/.test(u))).toBe(true);
 
   await page.locator('#mapsumInfo button', { hasText: 'Write the caption from the route' }).click();
   await expect(page.locator('#pCaption')).toHaveValue('2 Tage durch Indonesien: Senaru.');
@@ -156,6 +157,34 @@ test('journey map: zoom in and out and move the map', async ({ page, app }) => {
   // The card's map is asked for with that view.
   const v = await view();
   await expect.poll(() => maps.some(u => u.includes(`c=${v.lat.toFixed(5)},${v.lon.toFixed(5)}&z=8`))).toBe(true);
+
+  // The pins follow the zoom: two places close together are apart when zoomed in, and
+  // each can be clicked on its own.
+  await page.locator('#mapEditFit').click();
+  await page.locator('#mapEditFind input').fill('Senaru Village');
+  await page.route('**/api/find-place?*', route => route.fulfill({ json: { place: { name: 'Senaru', lat: -8.3, lon: 116.41 } } }));
+  await page.locator('#mapEditFind button').click();
+  await expect.poll(() => page.evaluate(() => postView(curEntry()).map.length)).toBe(2);
+  const gap = () => page.evaluate(() => {
+    const pins = postView(curEntry()).map, v = mapViewOf(pins);
+    const [a, b] = pins.map(p => Rules.mapPoint(v, MAP_W, MAP_H, p));
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  });
+  // Zoomed out, they lie on each other; zoomed in, they come apart.
+  for (let i = 0; i < 6; i++) await page.locator('#mapEditOut').click();
+  await expect.poll(gap).toBeLessThan(10);
+  for (let i = 0; i < 12 && (await gap()) < 60; i++) {
+    const before = await gap();
+    await page.locator('#mapEditIn').click();
+    await expect.poll(gap).toBeGreaterThan(before * 1.5);
+  }
+  expect(await gap()).toBeGreaterThanOrEqual(60);
+  for (const name of ['Senaru', 'Senaru Village']) {
+    const at = await mapEditPoint(page, { label: name });
+    await page.mouse.click(at.x, at.y);
+    await expect(page.locator('#mapEditPop input')).toHaveValue(name);
+    await page.locator('#mapEditPop button', { hasText: 'Cancel' }).click();
+  }
 
   // Fit all: every place again.
   await page.locator('#mapEditFit').click();

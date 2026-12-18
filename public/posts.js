@@ -587,6 +587,8 @@ const mapViewOf = pins => pins.view || Rules.mapView(pins, MAP_W, MAP_H, { route
 function mapUrl(pins) {
   if (!pins || !pins.length) return null;
   const v = mapViewOf(pins);
+  // A route (journey) map: only the land, its route and pins are drawn here (drawRoute).
+  if (pins[0].stop) return `/daymap?w=${MAP_W}&h=${MAP_H}&c=${v.lat.toFixed(5)},${v.lon.toFixed(5)}&z=${v.zoom}&bare=1`;
   return `/daymap?w=${MAP_W}&h=${MAP_H}&p=${pins.map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join('|')}` +
     `&c=${v.lat.toFixed(5)},${v.lon.toFixed(5)}&z=${v.zoom}${pins[0].stop ? '&route=1' : ''}`;
 }
@@ -659,7 +661,7 @@ function drawMapBox(ctx, pins) {
   ctx.fillRect(x, y, w, h);
   if (s.img) {
     ctx.drawImage(s.img, x, y, w, h);
-    if (pins.some(p => p.label)) drawPinLabels(ctx, pins);
+    if (pins[0].stop) drawRoute(ctx, pins);
   } else {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
     ctx.font = `600 44px ${POST_FONT}`;
@@ -673,6 +675,46 @@ function drawMapBox(ctx, pins) {
 
 // The names of a journey's main places next to their pins, as white tags. A tag goes to
 // the right of its pin, else to the left, below or above, wherever it covers no other.
+// A route map's line and numbered pins, drawn here so they follow zooming and moving
+// (the map picture is only land and sea), then the names. Returns the name tags' boxes.
+const PIN_HEAD = 16, PIN_R = 11; // map pixels: the head's center above the spot, its radius
+function drawRoute(ctx, pins) {
+  const { x, y, w, h } = MAP_BOX;
+  const view = mapViewOf(pins);
+  const sx = w / MAP_W, sy = h / MAP_H;
+  const pts = pins.map(p => { const q = Rules.mapPoint(view, MAP_W, MAP_H, p); return { px: x + q.x * sx, py: y + q.y * sy }; });
+  ctx.save();
+  ctx.lineJoin = ctx.lineCap = 'round';
+  if (pts.length > 1) {
+    ctx.strokeStyle = 'rgba(12, 53, 50, 0.8)';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    pts.forEach((q, i) => (i ? ctx.lineTo(q.px, q.py) : ctx.moveTo(q.px, q.py)));
+    ctx.stroke();
+  }
+  const r = PIN_R * sx, head = PIN_HEAD * sy;
+  ctx.font = `700 ${Math.round(r * 1.15)}px ${POST_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  pts.forEach((q, i) => {
+    // A teardrop: the round head with its number, its point on the spot.
+    const cx = q.px, cy = q.py - head;
+    ctx.beginPath();
+    ctx.moveTo(cx, q.py);
+    ctx.arc(cx, cy, r, Math.PI * 0.75, Math.PI * 0.25);
+    ctx.closePath();
+    ctx.fillStyle = '#e8812c';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.fillText('123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || '', cx, cy + 1);
+  });
+  ctx.restore();
+  return pins.some(p => p.label) ? drawPinLabels(ctx, pins) : [];
+}
+
 function drawPinLabels(ctx, pins) {
   const { x, y, w, h } = MAP_BOX;
   const view = mapViewOf(pins);
@@ -3785,12 +3827,14 @@ function drawMapEditor() {
     const q = Rules.mapPoint(view, MAP_W, MAP_H, shown.view);
     const d = mapEdit.drag || { dx: 0, dy: 0 };
     ctx.drawImage(shown.img, (q.x + d.dx - MAP_W * scale / 2) * k, (q.y + d.dy - MAP_H * scale / 2) * k, c.width * scale, c.height * scale);
-    if (s.img) {
-      ctx.translate(-MAP_BOX.x + d.dx * k, -MAP_BOX.y + d.dy * k);
-      mapEdit.labels = mapEdit.drag ? [] : drawPinLabels(ctx, pins);
-      if (mapEdit.drag) drawPinLabels(ctx, pins);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-    }
+  }
+  // The route and its pins at once, also while the new map loads.
+  if (view) {
+    const d = mapEdit.drag || { dx: 0, dy: 0 }, k = c.width / MAP_W;
+    ctx.translate(-MAP_BOX.x + d.dx * k, -MAP_BOX.y + d.dy * k);
+    const tags = drawRoute(ctx, pins);
+    mapEdit.labels = mapEdit.drag ? [] : tags;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
   $('#mapEditFit').disabled = !(e.cfg.mapsum && e.cfg.mapsum.view);
   const note = s.error ? `Map not loaded: ${s.error}` : s.loading ? 'Loading the map …' : '';
@@ -3835,13 +3879,13 @@ function mapEditHit(ev) {
   const tag = mapEdit.labels.find(t => bx >= t.x - MAP_BOX.x && bx <= t.x - MAP_BOX.x + t.w && by >= t.y - MAP_BOX.y && by <= t.y - MAP_BOX.y + t.h);
   const mx = bx * MAP_W / MAP_BOX.w, my = by * MAP_H / MAP_BOX.h;
   const view = mapViewOf(pins);
-  const i = tag ? tag.i : Rules.pinAtPoint(view, MAP_W, MAP_H, pins, mx, my);
+  const i = tag ? tag.i : Rules.pinAtPoint(view, MAP_W, MAP_H, pins, mx, my, PIN_R + 4, PIN_HEAD);
   return { pin: i >= 0 ? pins[i] : null, at: Rules.mapLatLon(view, MAP_W, MAP_H, mx, my), x: ev.clientX - r.left, y: ev.clientY - r.top };
 }
 
 function clickMapEditor(ev) {
   const e = mapEdit.e;
-  if (!e || !mapState(postView(e).map || []).img) return;
+  if (!e || !(postView(e).map || []).length) return;
   const hit = mapEditHit(ev);
   mapEdit.pop = hit.pin ? { kind: 'pin', pin: hit.pin, x: hit.x, y: hit.y }
     : { kind: 'add', at: hit.at, x: hit.x, y: hit.y, name: '' };

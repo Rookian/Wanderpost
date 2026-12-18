@@ -1162,7 +1162,7 @@ const mapJobs = new Map();
 
 // route: a journey's main places, numbered 1, 2, … (then A, B, …) in their order and
 // joined by a line.
-async function getDayMap(pins, w, h, { route = false, view = null } = {}) {
+async function getDayMap(pins, w, h, { route = false, view = null, bare = false } = {}) {
   const apiKey = googleKey();
   if (!apiKey) throw Object.assign(new Error('Day maps need a Google Maps key: open a post\'s location → "Use Google instead…"'), { code: 400 });
   const ll = p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
@@ -1170,7 +1170,9 @@ async function getDayMap(pins, w, h, { route = false, view = null } = {}) {
   // The page sends the center and zoom it works out (rules.js mapView), so it knows where
   // each pin is on the picture.
   const zoom = view ? `&center=${ll(view)}&zoom=${view.zoom}` : pins.length === 1 ? (route ? '&zoom=8' : '&zoom=12') : '';
-  const marks = route
+  // bare: just the land and sea; the page draws the route and its pins itself, so they
+  // follow zooming and moving at once.
+  const marks = bare ? '' : route
     ? pins.map((p, i) => `&markers=${encodeURIComponent(`color:0xe8812c|label:${'123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || ''}|${ll(p)}`)}`).join('') +
       (pins.length > 1 ? `&path=${encodeURIComponent(`color:0x0c3532cc|weight:4|${pins.map(ll).join('|')}`)}` : '')
     : `&markers=${encodeURIComponent(`color:red|${pins.map(ll).join('|')}`)}`;
@@ -2728,12 +2730,13 @@ const server = http.createServer(async (req, res) => {
       const w = Number(url.searchParams.get('w')), h = Number(url.searchParams.get('h'));
       const pins = String(url.searchParams.get('p') || '').split('|').filter(Boolean).slice(0, 80)
         .map(s => s.split(',').map(Number)).map(([lat, lon]) => validGeo(lat, lon)).filter(Boolean);
-      if (!pins.length || !(w >= 100 && w <= 640 && h >= 100 && h <= 640)) throw Object.assign(new Error('Invalid map request'), { code: 400 });
       const [clat, clon] = String(url.searchParams.get('c') || '').split(',').map(Number);
       const z = Number(url.searchParams.get('z'));
       const c = url.searchParams.has('c') ? validGeo(clat, clon) : null;
       const view = c && Number.isInteger(z) && z >= 0 && z <= 21 ? { ...c, zoom: z } : null;
-      return await serveFile(req, res, await getDayMap(pins, w, h, { route: url.searchParams.get('route') === '1', view }), 'image/png');
+      const bare = url.searchParams.get('bare') === '1';
+      if ((bare ? !view : !pins.length) || !(w >= 100 && w <= 640 && h >= 100 && h <= 640)) throw Object.assign(new Error('Invalid map request'), { code: 400 });
+      return await serveFile(req, res, await getDayMap(pins, w, h, { route: url.searchParams.get('route') === '1', view, bare }), 'image/png');
     }
     if (url.pathname === '/thumb' && (req.method === 'GET' || req.method === 'HEAD')) {
       const file = fileInFolder(url.searchParams.get('name'));

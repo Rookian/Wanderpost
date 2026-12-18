@@ -234,12 +234,13 @@ function panBy(view, w, h, dx, dy) {
 const round5 = v => Math.round(v * 1e5) / 1e5;
 // The pin a click at (x, y) on the map is on: its marker stands above its spot.
 // Index into pins, or -1.
-function pinAtPoint(view, w, h, pins, x, y, reach = 22) {
+// head: how far above its spot a marker's head is; on a tie the pin drawn last (on top) wins.
+function pinAtPoint(view, w, h, pins, x, y, reach = 22, head = 18) {
   let best = -1, bestD = Infinity;
   pins.forEach((p, i) => {
     const q = mapPoint(view, w, h, p);
-    const d = Math.hypot(x - q.x, y - (q.y - 18));
-    if (d < reach && d < bestD) { best = i; bestD = d; }
+    const d = Math.hypot(x - q.x, y - (q.y - head));
+    if (d < reach && d <= bestD) { best = i; bestD = d; }
   });
   return best;
 }
