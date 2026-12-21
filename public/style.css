@@ -165,7 +165,9 @@ main { flex: 1; display: flex; min-height: 0; gap: 16px; padding: 4px 18px 14px;
 .group .chev { color: var(--muted); display: inline-flex; }
 .group .chev .icon { width: 15px; height: 15px; }
 .group .count { font-weight: 500; color: var(--muted); letter-spacing: .06em; }
-.group.all-sent { opacity: .6; }
+/* Dim its words only: the day headers stick on top of each other while scrolling, so a
+   see-through header would show the one under it. */
+.group.all-sent > * { opacity: .6; }
 .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 14px; padding: 12px 2px 12px; }
 .pgrid:empty { display: none; }
 /* Soft tiles: rounded photos with a glossy sheen, time and name over the bottom edge */

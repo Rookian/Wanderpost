@@ -1,5 +1,5 @@
 'use strict';
-/* global SHOW_SECONDS, show */
+/* global SHOW_SECONDS, show, renderGroupHeader */
 // Show the journey: every sent post full screen, one after the other, like WhatsApp Status.
 const { test, expect } = require('./fixtures');
 
@@ -64,4 +64,19 @@ test('show from a release; Esc ends it', async ({ page, app }) => {
   await expect(page.locator('#showCount')).toHaveText('1 / 2');
   await page.keyboard.press('Escape');
   await expect(page.locator('#showDlg')).toBeHidden();
+});
+
+// A day with every file sent is dimmed in its words only: the day headers stick on top of
+// each other while scrolling, and a see-through one showed the header under it.
+test('a sent day header is not see-through', async ({ page, app }) => {
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'New release' }).click();
+  await expect(page.locator('#list .group').first()).toBeVisible();
+  // A day header with all its files sent, as the list draws it.
+  await page.evaluate(() => document.querySelector('#list').prepend(
+    renderGroupHeader('2026-03-09', { count: 3, sent: 3, picked: 0, released: 3 }, false, null)));
+  const head = page.locator('#list .group.all-sent').first();
+  await expect(head).toBeVisible();
+  expect(await head.evaluate(e => getComputedStyle(e).opacity)).toBe('1');
+  expect(await head.locator('.count').evaluate(e => getComputedStyle(e).opacity)).toBe('0.6');
 });

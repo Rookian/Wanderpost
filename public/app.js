@@ -1421,7 +1421,8 @@ function renderFavBar() {
   const k = chosenFiles().length;
   bar.append(el('span', {}, `${n} favorite${n === 1 ? '' : 's'}`,
     el('span', { class: 'muted' }, k ? ` · ${k} chosen` : ' · choose files with P')),
-  k ? el('button', { class: 'linkbtn', onclick: () => { state.shareSel.clear(); renderList(); renderStageTools(); }, title: 'Unchoose all' }, 'clear') : null,
+  // (append() would write a null out as the word "null")
+  ...(k ? [el('button', { class: 'linkbtn', onclick: () => { state.shareSel.clear(); renderList(); renderStageTools(); }, title: 'Unchoose all' }, 'clear')] : []),
   el('span', { class: 'grow' }),
   el('button', { disabled: k ? null : true, onclick: copyChosen, title: 'Copy the chosen files into a folder (folder dialog), e.g. to send them on Discord' }, ic('folder'), 'Copy to a folder …'),
   el('button', { disabled: k ? null : true, onclick: openChatDlg, title: 'Send the chosen files to a contact or group on WhatsApp' }, ic('send'), 'Send to a chat …'));

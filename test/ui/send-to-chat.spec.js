@@ -15,6 +15,7 @@ async function chooseTwoFavorites(page) {
   await page.locator('#tabReleases').click();
   await page.locator('#tabFavorites').click();
   await expect(page.locator('#favBar')).toContainText('2 favorites · choose files with P');
+  await expect(page.locator('#favBar')).not.toContainText('null');
   await expect(page.locator('#favBar button', { hasText: 'Copy to a folder' })).toBeDisabled();
   await page.locator('#list .tile').first().click();
   await page.keyboard.press('p');
