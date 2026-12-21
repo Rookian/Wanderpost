@@ -38,3 +38,12 @@ test('show file: a light copy of a heavy video', async t => {
   const bad = await fetch(`${app.url}/show-file?release=${encodeURIComponent(RELEASE)}&part=${encodeURIComponent(PART)}&file=..%2Fx.mp4`);
   assert.equal(bad.status, 400);
 });
+
+test('show log: how a video played goes into show-playback.log', async t => {
+  const app = await startServer();
+  t.after(() => app.stop());
+  const r = await app.api('POST', '/api/show-log', { file: '37_kart.mp4', events: ['playing@0.00/0.10s', 'waiting@1.20/1.30s'] });
+  assert.equal(r.status, 200);
+  const log = fs.readFileSync(path.join(app.home, 'show-playback.log'), 'utf8');
+  assert.match(log, /37_kart\.mp4.*waiting@1\.20/);
+});

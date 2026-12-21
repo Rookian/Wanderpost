@@ -2062,6 +2062,19 @@ const routes = {
     if (!currentFolder) return { folder: null, items: [], view: { collapsed: [], lastFile: null } };
     return { folder: currentFolder, items: await scanFolder(currentFolder), view: folderView(currentFolder) };
   },
+  // How a video of "Show the journey" played (show.js), one line per video, so stalls on
+  // the user's computer can be looked into. Kept small (the older half goes past 300 KB).
+  'POST /api/show-log': async body => {
+    const file = path.join(HOME_DIR, 'show-playback.log');
+    const line = `${new Date().toISOString()} ${JSON.stringify(body).slice(0, 4000)}\n`;
+    const st = await fsp.stat(file).catch(() => null);
+    if (st && st.size > 300 * 1024) {
+      const old = await fsp.readFile(file, 'utf8');
+      await fsp.writeFile(file, old.slice(old.length / 2));
+    }
+    await fsp.appendFile(file, line);
+    return { ok: true };
+  },
   'POST /api/view': async body => {
     if (!currentFolder) throw Object.assign(new Error('No folder is open'), { code: 400 });
     if (!isCurrentFolder(body.folder)) return { ok: false, ignored: true };

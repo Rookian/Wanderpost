@@ -1,6 +1,8 @@
 'use strict';
 /* global SHOW_SECONDS, show, renderGroupHeader */
 // Show the journey: every sent post full screen, one after the other, like WhatsApp Status.
+const fs = require('fs');
+const path = require('path');
 const { test, expect } = require('./fixtures');
 
 const RELEASE = '2026-03-10 release 1';
@@ -79,4 +81,32 @@ test('a sent day header is not see-through', async ({ page, app }) => {
   await expect(head).toBeVisible();
   expect(await head.evaluate(e => getComputedStyle(e).opacity)).toBe('1');
   expect(await head.locator('.count').evaluate(e => getComputedStyle(e).opacity)).toBe('0.6');
+});
+
+// A video plays from memory (the whole file loaded first), and how it played is reported.
+test('show: a video plays from memory, and how it played is reported', async ({ page, app }) => {
+  const part = { release: RELEASE, part: PART };
+  await app.api('POST', '/api/posts/prepare', part);
+  // A sent video as the release has it (copied as it is).
+  fs.copyFileSync(path.join(app.trip, 'VID_20260310_152000.mp4'), path.join(app.trip, 'WhatsApp', 'Releases', RELEASE, PART, '01_VID_20260310_152000.mp4'));
+  await app.api('POST', '/api/posts/copy', { ...part, file: '02_IMG_20260309_081200.jpg', source: 'IMG_20260309_081200.jpg' });
+  await app.api('POST', '/api/releases/manifest', { ...part, manifest: { items: [
+    { key: 'v', n: 1, file: '01_VID_20260310_152000.mp4', type: 'video' },
+    { key: 'p', n: 2, file: '02_IMG_20260309_081200.jpg', type: 'image' }] } });
+  await app.api('POST', '/api/releases/sent', { ...part, keys: ['v', 'p'], sent: true });
+  const logs = [];
+  page.on('request', r => { if (r.url().endsWith('/api/show-log')) logs.push(r.postDataJSON()); });
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'Show the journey' }).click();
+  await page.evaluate(() => { show.muted = true; });
+  const v = page.locator('#showStage video');
+  await expect(v).toHaveAttribute('src', /^blob:/);
+  await expect.poll(() => v.evaluate(e => e.currentTime)).toBeGreaterThan(0.2);
+  await expect(page.locator('#showLoading')).toBeHidden();
+  // On to the photo: the video's playback is reported.
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#showCount')).toHaveText('2 / 2');
+  await expect.poll(() => logs.length).toBe(1);
+  expect(logs[0].file).toBe('01_VID_20260310_152000.mp4');
+  expect(logs[0].events.some(e => e.startsWith('playing@'))).toBe(true);
 });

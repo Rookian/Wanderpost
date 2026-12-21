@@ -6,7 +6,7 @@
 // hold the mouse to pause, Space pauses too; ↑/↓ jump between releases; Esc ends it.
 
 const SHOW_SECONDS = { image: 5, text: 6 }; // how long a photo or a text post stays (WhatsApp: about 5 s)
-const show = { warmed: new Set(), list: [], i: 0, paused: false, held: false, elapsed: 0, last: 0, raf: 0, ownsFullscreen: false, muted: false };
+const show = { blobs: new Map(), list: [], i: 0, paused: false, held: false, elapsed: 0, last: 0, raf: 0, ownsFullscreen: false, muted: false };
 
 // Every sent post: { item, r, p, src, day }, in the order of the releases and their parts.
 function sentPostsInOrder() {
@@ -49,8 +49,10 @@ function openShow(r = null, p = null) {
 function closeShow() {
   cancelAnimationFrame(show.raf);
   const v = $('#showStage video');
-  if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+  if (v) { reportPlayback(v); v.pause(); v.removeAttribute('src'); v.load(); }
   $('#showStage').replaceChildren();
+  for (const p of show.blobs.values()) p.then(u => URL.revokeObjectURL(u)).catch(() => {});
+  show.blobs.clear();
   if ($('#showDlg').open) $('#showDlg').close();
   if (show.ownsFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   show.ownsFullscreen = false;
@@ -72,18 +74,28 @@ function showAt(i) {
   show.elapsed = 0;
   const x = show.list[i], stage = $('#showStage');
   const old = stage.querySelector('video');
-  if (old) { old.pause(); old.removeAttribute('src'); old.load(); }
+  if (old) { reportPlayback(old); old.pause(); old.removeAttribute('src'); old.load(); }
   let node;
   if (x.item.type === 'video') {
-    node = el('video', { src: x.src, playsinline: '', preload: 'auto' });
+    // The whole video is loaded first and plays from memory, so nothing on the way
+    // (the disk, the local server) can make it stop halfway.
+    node = el('video', { playsinline: '', preload: 'auto' });
     node.muted = show.muted;
-    // "Loading …" while its copy is made or it waits for data.
+    node.showLog = { file: x.item.file, t0: performance.now(), ev: [] };
+    for (const name of ['loadeddata', 'playing', 'waiting', 'stalled', 'pause', 'seeking', 'ended', 'error']) {
+      node.addEventListener(name, () => node.showLog.ev.push(`${name}@${node.currentTime.toFixed(2)}/${((performance.now() - node.showLog.t0) / 1000).toFixed(2)}s`));
+    }
+    // "Loading …" while it loads or waits.
     $('#showLoading').hidden = false;
     node.addEventListener('playing', () => { $('#showLoading').hidden = true; });
     node.addEventListener('waiting', () => { $('#showLoading').hidden = false; });
     node.addEventListener('ended', () => { if (show.list[show.i] === x) showAt(show.i + 1); });
     node.addEventListener('error', () => { if (show.list[show.i] === x) toast(`${x.item.file} can't be played`); });
-    if (!show.paused && !show.held) node.play().catch(() => {});
+    showVideoUrl(x.src).then(url => {
+      if (show.list[show.i] !== x || !node.isConnected) return;
+      node.src = url;
+      if (!show.paused && !show.held) node.play().catch(() => {});
+    }).catch(err => { if (show.list[show.i] === x) toast(`${x.item.file}: ${err.message}`); });
   } else {
     $('#showLoading').hidden = true;
     node = el('img', { src: x.src, alt: x.item.text || x.item.caption || '' });
@@ -102,10 +114,38 @@ function showAt(i) {
   // The next picture is loaded already, so it shows at once.
   const next = show.list[i + 1];
   if (next && next.item.type !== 'video') new Image().src = next.src;
-  // The next two videos are asked for already, so their light copies are ready in time.
-  show.list.slice(i + 1, i + 4).filter(n => n.item.type === 'video').slice(0, 2)
-    .forEach(n => { if (!show.warmed.has(n.src)) { show.warmed.add(n.src); fetch(n.src, { method: 'HEAD' }).catch(() => {}); } });
+  // The next two videos are loaded already (their light copies made), so they play at once;
+  // videos further away are let go.
+  const near = new Set(show.list.slice(Math.max(0, i - 1), i + 5).map(n => n.src));
+  for (const [src, p] of show.blobs) {
+    if (!near.has(src)) { show.blobs.delete(src); p.then(u => URL.revokeObjectURL(u)).catch(() => {}); }
+  }
+  show.list.slice(i + 1, i + 5).filter(n => n.item.type === 'video').slice(0, 2).forEach(n => showVideoUrl(n.src).catch(() => {}));
   showPauseButton();
+}
+
+// A video as an object URL of the whole file in memory (loaded once while near).
+function showVideoUrl(src) {
+  if (!show.blobs.has(src)) {
+    show.blobs.set(src, fetch(src).then(res => {
+      if (!res.ok) throw new Error(`could not load (${res.status})`);
+      return res.blob();
+    }).then(b => URL.createObjectURL(b)));
+    show.blobs.get(src).catch(() => show.blobs.delete(src));
+  }
+  return show.blobs.get(src);
+}
+
+// How a video played (events, dropped frames), into show-playback.log next to Wanderpost,
+// to find out why videos stop on some computers.
+function reportPlayback(v) {
+  const l = v.showLog;
+  if (!l || l.sent) return;
+  l.sent = true;
+  const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
+  api('/api/show-log', { file: l.file, at: v.currentTime, duration: v.duration, size: `${v.videoWidth}x${v.videoHeight}`,
+    dropped: `${q.droppedVideoFrames}/${q.totalVideoFrames}`, events: l.ev.slice(0, 60), fullscreen: !!document.fullscreenElement,
+    agent: navigator.userAgent }).catch(() => {});
 }
 
 // The bar of the current post fills while it is shown; then the next one comes.
@@ -119,8 +159,9 @@ function showTick(now) {
     if (x.item.type === 'video') {
       const v = $('#showStage video');
       if (v) {
-        if ((show.paused || show.held) && !v.paused) v.pause();
-        if (!show.paused && !show.held && v.paused && !v.ended) v.play().catch(() => {});
+        if ((show.paused || show.held) && !v.paused) { v.pause(); v.pausedByShow = true; }
+        // Resumed only when the show had paused it (not on every frame).
+        if (!show.paused && !show.held && v.pausedByShow && v.src) { v.pausedByShow = false; v.play().catch(() => {}); }
         frac = v.duration ? v.currentTime / v.duration : 0;
       }
     } else {
