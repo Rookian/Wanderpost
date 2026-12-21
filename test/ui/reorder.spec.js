@@ -19,8 +19,12 @@ async function stableBox(loc) {
 }
 
 async function drag(page, from, to, { at = 'center' } = {}) {
-  await from.scrollIntoViewIfNeeded();
-  const a = await from.boundingBox();
+  // The gallery may still be drawn again right after switching tabs (thumbnails, places):
+  // the card is then a new element, so look again.
+  for (let k = 0; ; k++) {
+    try { await from.scrollIntoViewIfNeeded({ timeout: 2000 }); break; } catch (err) { if (k >= 4) throw err; }
+  }
+  const a = await stableBox(from);
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 3);
   await page.mouse.down();
   await page.waitForTimeout(300);   // held a moment: the card can be dragged now
