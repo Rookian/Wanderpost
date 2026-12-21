@@ -17,7 +17,7 @@ const { spawn } = require('child_process');
 const { logOnce, logUnlessMissing } = require('./lib/log');
 const { renameRetry, writeFileAtomic, writeJsonAtomic, withLock } = require('./lib/files');
 const { stamp, stampFromDate, localStampAt, parseIso6709, validGeo, dateFromName } = require('./lib/dates');
-const { needsShowCopy, showCopyArgs, MB_BYTES, DEFAULT_LIMITS, MIN_PIECE_SECONDS, TURN_FILTER, cleanSpeed, shortSideFor, videoBitrateK, videoPieces, statusVideoFilter, statusVideoArgs } = require('./lib/video');
+const { MB_BYTES, DEFAULT_LIMITS, MIN_PIECE_SECONDS, TURN_FILTER, cleanSpeed, shortSideFor, videoBitrateK, videoPieces, statusVideoFilter, statusVideoArgs } = require('./lib/video');
 const { IS_WINDOWS, reveal, run, tool, pickFolderScript, toTrash } = require('./lib/platform');
 // Tests replace WhatsApp Web with a fake (test/helpers/fake-publisher.js) that runs the
 // same posting loop; normal starts always use the real publisher.
@@ -598,46 +598,6 @@ async function makePreview(file) {
   })();
   previewJobs.set(out, job);
   try { return await job; } finally { previewJobs.delete(out); }
-}
-
-// ---------- Show the journey: a lighter copy of a heavy video ----------
-// Made once and kept with the previews; one at a time, so the copy of the next video
-// (asked for ahead) doesn't slow down the one playing. Light videos play as they are.
-const showCopyJobs = new Map();
-let showCopyQueue = Promise.resolve();
-
-async function showVideo(file) {
-  const st = await fsp.stat(file);
-  const hash = crypto.createHash('sha1').update(`show|${file}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 16);
-  const out = path.join(PREVIEW_DIR, `show-${hash}.mp4`);
-  const light = path.join(PREVIEW_DIR, `show-${hash}.light`);
-  if (fs.existsSync(out)) return out;
-  if (fs.existsSync(light)) return file;
-  if (showCopyJobs.has(out)) return showCopyJobs.get(out);
-  const ffmpeg = tool('ffmpeg'), ffprobe = tool('ffprobe');
-  if (!ffmpeg || !ffprobe) return file;
-  const job = showCopyQueue.then(async () => {
-    const j = JSON.parse(await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
-      'stream=width,height,avg_frame_rate:stream_side_data=rotation:format=bit_rate', '-of', 'json', file]));
-    const s = (j.streams || [])[0] || {};
-    const rot = Math.abs(Number(((s.side_data_list || [])[0] || {}).rotation) || 0);
-    const [a, b] = String(s.avg_frame_rate || '').split('/').map(Number);
-    const info = {
-      width: rot === 90 || rot === 270 ? s.height : s.width,
-      height: rot === 90 || rot === 270 ? s.width : s.height,
-      fps: a && b ? a / b : 0,
-      kbps: (Number((j.format || {}).bit_rate) || 0) / 1000,
-    };
-    await fsp.mkdir(PREVIEW_DIR, { recursive: true });
-    if (!needsShowCopy(info)) { await fsp.writeFile(light, ''); return file; }
-    const tmp = out + '.part.mp4';
-    await run(ffmpeg, showCopyArgs(file, tmp, info));
-    await fsp.rename(tmp, out);
-    return out;
-  });
-  showCopyQueue = job.catch(() => {});
-  showCopyJobs.set(out, job);
-  try { return await job; } catch (err) { logOnce('show copy not made', err); return file; } finally { showCopyJobs.delete(out); }
 }
 
 // One frame of a video as a small JPEG, for the posts gallery. Cached like previews.
@@ -2778,15 +2738,6 @@ const server = http.createServer(async (req, res) => {
       const file = path.join(dir, name);
       if (!fs.existsSync(file)) throw Object.assign(new Error('File not found'), { code: 404 });
       return await serveFile(req, res, file, MIME[path.extname(file).toLowerCase()]);
-    }
-    // A sent video for the show: a lighter copy if the original is heavy (see showVideo).
-    if (url.pathname === '/show-file' && (req.method === 'GET' || req.method === 'HEAD')) {
-      const q = url.searchParams;
-      const name = path.basename(String(q.get('file') || ''));
-      if (!name || name !== q.get('file')) throw Object.assign(new Error('Invalid file name'), { code: 400 });
-      const file = path.join(releaseDir(q.get('release'), q.get('part')), name);
-      if (!fs.existsSync(file)) throw Object.assign(new Error('File not found'), { code: 404 });
-      return await serveFile(req, res, await showVideo(file), 'video/mp4');
     }
     // /daymap?w=480&h=600&p=lat,lon|lat,lon|… -> PNG (scale 2, so 960×1200 pixels)
     if (url.pathname === '/daymap' && req.method === 'GET') {

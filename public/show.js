@@ -16,11 +16,7 @@ function sentPostsInOrder() {
       const days = itemDays(p.items);
       p.items.forEach((item, k) => {
         if (!item.sentAt) return;
-        // Videos come through /show-file: a lighter copy when the original is too heavy
-        // to play smoothly full screen (made once, on the computer running Wanderpost).
-        const src = item.type === 'video'
-          ? `/show-file?release=${encodeURIComponent(r.release)}&part=${encodeURIComponent(p.part)}&file=${encodeURIComponent(item.file)}`
-          : releaseFileUrl(r.release, p.part, item.file);
+        const src = releaseFileUrl(r.release, p.part, item.file);
         out.push({ item, r, p, day: days[k], src });
       });
     }
@@ -114,7 +110,7 @@ function showAt(i) {
   // The next picture is loaded already, so it shows at once.
   const next = show.list[i + 1];
   if (next && next.item.type !== 'video') new Image().src = next.src;
-  // The next two videos are loaded already (their light copies made), so they play at once;
+  // The next two videos are loaded already, so they play at once;
   // videos further away are let go.
   const near = new Set(show.list.slice(Math.max(0, i - 1), i + 5).map(n => n.src));
   for (const [src, p] of show.blobs) {

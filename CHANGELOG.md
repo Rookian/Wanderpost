@@ -11,8 +11,8 @@ listed by date rather than by version number. The project started in October 202
   WhatsApp Status, to show the journey to friends; Show on a release starts there.
 
 ### Fixed
-- Show the journey: heavy videos (60 fps, 1080×1920) stalled after a second or two; they now
-  play from a lighter copy (720p, 30 fps), made once and ahead of time.
+- Show the journey: videos are loaded whole before they play (the next two ahead) and play
+  as they were sent; how each played goes into show-playback.log.
 
 ## 2026-12-17
 

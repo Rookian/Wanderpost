@@ -78,14 +78,3 @@ test('grades: releases made with the older, shorter id still count as the same g
   assert.ok(!Grade.sameGrade(legacy, Grade.cleanGrade({ warmth: 21, saturation: 5 })));
   assert.ok(Grade.sameGrade('', null) && Grade.sameGrade(undefined, null));
 });
-
-test('show the journey: which videos get a lighter copy, and how', () => {
-  const { needsShowCopy, showCopyArgs } = require('../../lib/video');
-  assert.equal(needsShowCopy({ width: 1080, height: 1920, fps: 60, kbps: 15000 }), true, 'phone video, original format');
-  assert.equal(needsShowCopy({ width: 1280, height: 720, fps: 30, kbps: 4000 }), false, 'already a Status video');
-  assert.equal(needsShowCopy({ width: 720, height: 1280, fps: 60, kbps: 3000 }), true, '60 frames per second');
-  assert.equal(needsShowCopy({ width: 720, height: 1280, fps: 29.97, kbps: 9000 }), true, 'high bitrate');
-  const vf = a => a[a.indexOf('-vf') + 1];
-  assert.equal(vf(showCopyArgs('a', 'b', { width: 1080, height: 1920, fps: 60 })), "scale='min(720,iw)':-2,fps=30");
-  assert.equal(vf(showCopyArgs('a', 'b', { width: 1920, height: 1080, fps: 30 })), "scale=-2:'min(720,ih)'");
-});
