@@ -1409,9 +1409,10 @@ async function listReleases() {
 // How the last publishing ended (why it stopped, which post), kept on disk so the page
 // can still explain it after the server was restarted.
 const LAST_PUBLISH_FILE = path.join(HOME_DIR, 'last-publish.json');
+// Returns when it is on disk (the loop waits for it before a post goes out).
 function saveLastPublish(job) {
-  if (job.dryRun) return;
-  writeJsonAtomic(LAST_PUBLISH_FILE, { folder: job.folder || currentFolder, job }).catch(err => logOnce('last publish not saved', err));
+  if (job.dryRun) return Promise.resolve();
+  return writeJsonAtomic(LAST_PUBLISH_FILE, { folder: job.folder || currentFolder, job }).catch(err => logOnce('last publish not saved', err));
 }
 function lastPublishOutcome() {
   try {
@@ -2489,7 +2490,7 @@ const routes = {
           if (it) it.textsSent = n;
         }); },
         // before each post: noted on disk, so a crash in the middle still asks "Did it arrive?"
-        item => { job.currentKey = item.key; if (!dryRun) saveLastPublish(job); });
+        item => { job.currentKey = item.key; return dryRun ? null : saveLastPublish(job); });
         job.stopped = res.stopped;
       } catch (err) {
         job.error = err.message || String(err);

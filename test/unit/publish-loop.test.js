@@ -135,3 +135,17 @@ test('Stop after this post', async () => {
   assert.deepEqual(r.res, { stopped: true });
   assert.deepEqual(d.sent, ['01_p.jpg']);
 });
+
+// The server notes on disk which post is going out before it goes (onItem): a post may only
+// go out once that note is written, or a crash right then would ask about the wrong post.
+test('a post goes out only after the note "this one is going out" is written', async () => {
+  const d = fakeDriver();
+  const order = [];
+  const origPost = d.postOne;
+  d.postOne = async file => { order.push(`post ${require('path').basename(file)}`); return origPost(file); };
+  await runPublish(d, [photo(1), photo(2)], '/tmp', {
+    onPosted: async () => {},
+    onItem: item => new Promise(r => setTimeout(() => { order.push(`noted ${item.key}`); r(); }, 30)),
+  });
+  assert.deepEqual(order, ['noted img:1', 'post 01_p.jpg', 'noted img:2', 'post 02_p.jpg']);
+});

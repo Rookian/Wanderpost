@@ -325,7 +325,7 @@ async function runPublish(driver, items, dir, { onPosted, shouldStop = () => fal
   };
   for (const item of items) {
     if (shouldStop()) return { stopped: true };
-    onItem(item);   // before anything goes out: the server notes which post is going out
+    await onItem(item);   // before anything goes out: the server notes (on disk) which post is going out
     const texts = isTextStatus(item) ? statusTexts(item) : null;
     // parts of a long text that are out already, also from an earlier run (never sent twice)
     let textsDone = Math.max(0, Math.min(Number(item.textsSent) || 0, texts ? texts.length : 0));
