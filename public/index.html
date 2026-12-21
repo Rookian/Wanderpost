@@ -489,6 +489,23 @@
     </div>
   </dialog>
 
+  <!-- Show the journey: every sent post full screen, like WhatsApp Status (show.js). -->
+  <dialog id="showDlg">
+    <div id="showTop">
+      <div id="showBars"></div>
+      <div id="showHead">
+        <span id="showTitle"></span><span id="showCount"></span>
+        <span class="grow"></span>
+        <button id="showPause" title="Pause (Space)">❚❚</button>
+        <button id="showMute" title="Sound on/off (M)">🔊</button>
+        <button id="showClose" title="End the show (Esc)">✕</button>
+      </div>
+    </div>
+    <div id="showTap"><div id="showStage"></div></div>
+    <div id="showCaption" hidden></div>
+    <div id="showHint">← → or click left / right · hold to pause · ↑ ↓ releases · Esc ends</div>
+  </dialog>
+
   <!-- Viewer: a picture or video at real size (double-click a file anywhere). -->
   <dialog id="viewer-dlg">
     <div id="viewerBar">
@@ -519,5 +536,6 @@
   <script src="posts.js"></script>
   <script src="reorder.js"></script>
   <script src="journeys.js"></script>
+  <script src="show.js"></script>
 </body>
 </html>

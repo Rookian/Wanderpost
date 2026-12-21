@@ -1,0 +1,67 @@
+'use strict';
+/* global SHOW_SECONDS, show */
+// Show the journey: every sent post full screen, one after the other, like WhatsApp Status.
+const { test, expect } = require('./fixtures');
+
+const RELEASE = '2026-03-10 release 1';
+const PART = 'part 1 of 1';
+const FILES = ['IMG_20260309_081200.jpg', 'IMG_20260309_094000.jpg', 'IMG_20260310_120000.jpg'];
+
+// A release of three photo posts; the first two were sent, the third not (yet).
+async function makeRelease(app) {
+  const part = { release: RELEASE, part: PART };
+  await app.api('POST', '/api/posts/prepare', part);
+  const items = [];
+  for (const [k, name] of FILES.entries()) {
+    const file = `0${k + 1}_${name}`;
+    await app.api('POST', '/api/posts/copy', { ...part, file, source: name });
+    items.push({ key: name, n: k + 1, file, type: 'image', source: name, caption: k === 0 ? 'Der erste Morgen' : '' });
+  }
+  await app.api('POST', '/api/releases/manifest', { ...part, manifest: { items } });
+  await app.api('POST', '/api/releases/sent', { ...part, keys: FILES.slice(0, 2), sent: true });
+}
+
+test('show the journey: the sent posts full screen, one after the other', async ({ page, app }) => {
+  await makeRelease(app);
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'Show the journey' }).click();
+  const dlg = page.locator('#showDlg');
+  await expect(dlg).toBeVisible();
+
+  // Only the two sent posts, the first with its caption, one bar each.
+  await expect(page.locator('#showCount')).toHaveText('1 / 2');
+  await expect(page.locator('#showTitle')).toContainText('Release 1');
+  await expect(page.locator('#showCaption')).toHaveText('Der erste Morgen');
+  await expect(page.locator('#showBars span')).toHaveCount(2);
+  await expect(page.locator('#showStage img')).toHaveAttribute('src', /file=01_IMG_20260309_081200\.jpg/);
+
+  // Click right: on; click left: back; the arrow keys too.
+  const box = await page.locator('#showTap').boundingBox();
+  await page.mouse.click(box.x + box.width * 0.8, box.y + box.height / 2);
+  await expect(page.locator('#showCount')).toHaveText('2 / 2');
+  await expect(page.locator('#showCaption')).toBeHidden();
+  await page.mouse.click(box.x + box.width * 0.1, box.y + box.height / 2);
+  await expect(page.locator('#showCount')).toHaveText('1 / 2');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#showCount')).toHaveText('2 / 2');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#showCount')).toHaveText('1 / 2');
+
+  // Paused (Space), it stays; playing, the next comes by itself; after the last it ends.
+  await page.evaluate(() => { SHOW_SECONDS.image = 0.6; show.elapsed = 0; });
+  await page.keyboard.press(' ');
+  await page.waitForTimeout(1200);
+  await expect(page.locator('#showCount')).toHaveText('1 / 2');
+  await page.keyboard.press(' ');
+  await expect(page.locator('#showCount')).toHaveText('2 / 2', { timeout: 3000 });
+  await expect(dlg).toBeHidden({ timeout: 3000 });
+});
+
+test('show from a release; Esc ends it', async ({ page, app }) => {
+  await makeRelease(app);
+  await page.goto(app.url);
+  await page.locator('.gsec', { hasText: 'Release 1' }).getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(page.locator('#showCount')).toHaveText('1 / 2');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#showDlg')).toBeHidden();
+});

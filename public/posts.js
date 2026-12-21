@@ -906,6 +906,12 @@ function renderGallery({ reveal = true } = {}) {
   g.append(draftCard());
   const sum = releasedSummary();
   if (sum) g.append(sum);
+  // Every sent post full screen, one after the other (show.js), to show the journey to friends.
+  if (posts.releases.some(r => r.parts.some(p => p.items.some(i => i.sentAt)))) {
+    g.append(el('div', { class: 'gnote show-line' },
+      el('span', { class: 'grow' }, 'All the posts you sent, full screen, one after the other, like WhatsApp Status.'),
+      showButton()));
+  }
   if (posts.releases.some(r => r.parts.some(p => p.items.some(i => i.type === 'video' && i.sentAt)))) {
     g.append(el('div', { class: 'gnote export-line' },
       el('span', { class: 'grow' }, 'The video scenes you sent, in original quality, e.g. for your Google Drive.'),
@@ -1213,6 +1219,7 @@ function partSection(r, p) {
     el('span', { class: 'muted', title: `Files ${range}` }, plural(p.items.length, 'post') + (allSent ? ` · sent ${shortDate(lastSent(p.items))}` : '')),
     changed ? el('span', { class: 'chip changed', title: 'Changed after the release was made; updated in the release when you publish' }, `✎ ${changed} changed`) : null,
     el('span', { class: 'grow' }),
+    sent ? showButton(r, p) : null,
     el('button', { title: 'Open the folder of this part', onclick: () => api('/api/reveal', { release: r.release, part: p.part }).catch(err => toast(err.message)) }, ic('folder')),
     allSent ? null : el('button', {
       class: 'primary', title: sent ? 'Post the rest to your WhatsApp Status' : 'Post this to your WhatsApp Status',

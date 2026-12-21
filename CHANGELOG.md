@@ -4,6 +4,12 @@ User-visible changes, newest first. Wanderpost is used from the repository, so c
 listed by date rather than by version number. The project started in October 2026 as
 "MediaPicker"; the history before 1 November 2026 is in the first commit.
 
+## 2026-12-21
+
+### Added
+- ▶ Show the journey (Releases): every sent post full screen, one after the other, like
+  WhatsApp Status, to show the journey to friends; Show on a release starts there.
+
 ## 2026-12-17
 
 ### Added

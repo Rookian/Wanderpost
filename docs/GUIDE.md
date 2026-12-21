@@ -279,6 +279,15 @@ WhatsApp\Releases\2026-11-27 release 11\
     captions.txt          the captions, readable
 ```
 
+## Show the journey
+
+**▶ Show the journey** (in Releases) shows every post you sent, full screen and one after
+the other, like WhatsApp Status: to show the journey to friends again. **Show** on a release
+starts there. Photos and text posts stay 5–6 seconds, videos play to their end (with sound,
+**M** mutes). Click the right side or press → for the next post, the left side or ← for the
+one before; hold the mouse or press Space to pause; ↑ ↓ jump to the release before or after;
+Esc ends the show. The bars at the top are the posts of the release you're in.
+
 ## Export sent scenes in original quality
 
 WhatsApp gets small, compressed clips. **Export sent scenes** (on the Releases page) cuts every
