@@ -287,6 +287,10 @@ starts there. Photos and text posts stay 5–6 seconds, videos play to their end
 **M** mutes). Click the right side or press → for the next post, the left side or ← for the
 one before; hold the mouse or press Space to pause; ↑ ↓ jump to the release before or after;
 Esc ends the show. The bars at the top are the posts of the release you're in.
+Heavy videos (phone videos sent in their original format, e.g. 60 frames per second at
+1080×1920) play from a lighter copy (720p, 30 frames per second), made once on your
+computer and kept with the previews; the next videos' copies are made ahead. What went
+to WhatsApp stays as it is.
 
 ## Export sent scenes in original quality
 

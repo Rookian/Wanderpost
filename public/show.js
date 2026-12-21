@@ -6,7 +6,7 @@
 // hold the mouse to pause, Space pauses too; ↑/↓ jump between releases; Esc ends it.
 
 const SHOW_SECONDS = { image: 5, text: 6 }; // how long a photo or a text post stays (WhatsApp: about 5 s)
-const show = { list: [], i: 0, paused: false, held: false, elapsed: 0, last: 0, raf: 0, ownsFullscreen: false, muted: false };
+const show = { warmed: new Set(), list: [], i: 0, paused: false, held: false, elapsed: 0, last: 0, raf: 0, ownsFullscreen: false, muted: false };
 
 // Every sent post: { item, r, p, src, day }, in the order of the releases and their parts.
 function sentPostsInOrder() {
@@ -15,7 +15,13 @@ function sentPostsInOrder() {
     for (const p of r.parts) {
       const days = itemDays(p.items);
       p.items.forEach((item, k) => {
-        if (item.sentAt) out.push({ item, r, p, day: days[k], src: releaseFileUrl(r.release, p.part, item.file) });
+        if (!item.sentAt) return;
+        // Videos come through /show-file: a lighter copy when the original is too heavy
+        // to play smoothly full screen (made once, on the computer running Wanderpost).
+        const src = item.type === 'video'
+          ? `/show-file?release=${encodeURIComponent(r.release)}&part=${encodeURIComponent(p.part)}&file=${encodeURIComponent(item.file)}`
+          : releaseFileUrl(r.release, p.part, item.file);
+        out.push({ item, r, p, day: days[k], src });
       });
     }
   }
@@ -71,10 +77,15 @@ function showAt(i) {
   if (x.item.type === 'video') {
     node = el('video', { src: x.src, playsinline: '', preload: 'auto' });
     node.muted = show.muted;
+    // "Loading …" while its copy is made or it waits for data.
+    $('#showLoading').hidden = false;
+    node.addEventListener('playing', () => { $('#showLoading').hidden = true; });
+    node.addEventListener('waiting', () => { $('#showLoading').hidden = false; });
     node.addEventListener('ended', () => { if (show.list[show.i] === x) showAt(show.i + 1); });
     node.addEventListener('error', () => { if (show.list[show.i] === x) toast(`${x.item.file} can't be played`); });
     if (!show.paused && !show.held) node.play().catch(() => {});
   } else {
+    $('#showLoading').hidden = true;
     node = el('img', { src: x.src, alt: x.item.text || x.item.caption || '' });
   }
   stage.replaceChildren(node);
@@ -91,6 +102,9 @@ function showAt(i) {
   // The next picture is loaded already, so it shows at once.
   const next = show.list[i + 1];
   if (next && next.item.type !== 'video') new Image().src = next.src;
+  // The next two videos are asked for already, so their light copies are ready in time.
+  show.list.slice(i + 1, i + 4).filter(n => n.item.type === 'video').slice(0, 2)
+    .forEach(n => { if (!show.warmed.has(n.src)) { show.warmed.add(n.src); fetch(n.src, { method: 'HEAD' }).catch(() => {}); } });
   showPauseButton();
 }
 
