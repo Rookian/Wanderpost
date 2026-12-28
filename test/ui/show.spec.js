@@ -202,3 +202,28 @@ test('show: a pause never keeps later videos from playing', async ({ page, app }
   await page.keyboard.press(' ');
   await expect.poll(at).toBeGreaterThan(0.1);
 });
+
+// A short wait (a picture late) doesn't make "Loading the video" flicker; a long one shows it.
+test('show: "Loading the video" only for a real wait', async ({ page, app }) => {
+  await makeRelease(app);
+  await page.route('**/a-video?*', route => route.fulfill({ path: path.join(app.trip, 'VID_20260310_152000.mp4'), contentType: 'video/mp4' }));
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'Show the journey' }).click();
+  await page.evaluate(() => { const x = show.list[0]; show.muted = true; show.list = [{ ...x, src: '/a-video?a', item: { ...x.item, type: 'video' } }]; showAt(0); });
+  const v = page.locator('#showStage video');
+  await expect.poll(() => v.evaluate(e => e.readyState)).toBeGreaterThan(1);
+  const flickers = await v.evaluate(async e => {
+    let n = 0;
+    const seen = new MutationObserver(() => { if (!document.querySelector('#showLoading').hidden) n++; });
+    seen.observe(document.querySelector('#showLoading'), { attributes: true });
+    e.pause();
+    for (let k = 0; k < 5; k++) {
+      e.dispatchEvent(new Event('waiting')); await new Promise(r => setTimeout(r, 100));
+      e.dispatchEvent(new Event('playing')); await new Promise(r => setTimeout(r, 50));
+    }
+    return n;
+  });
+  expect(flickers).toBe(0);
+  await v.evaluate(e => e.dispatchEvent(new Event('waiting')));
+  await expect(page.locator('#showLoading')).toBeVisible();
+});

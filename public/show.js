@@ -16,7 +16,9 @@ function sentPostsInOrder() {
       const days = itemDays(p.items);
       p.items.forEach((item, k) => {
         if (!item.sentAt) return;
-        const src = releaseFileUrl(r.release, p.part, item.file);
+        // sound=1: a video without a sound track gets a silent one, or Chrome keeps stopping
+        // it (see withSound in server.js).
+        const src = releaseFileUrl(r.release, p.part, item.file) + (item.type === 'video' ? '&sound=1' : '');
         out.push({ item, r, p, day: days[k], src });
       });
     }
@@ -89,8 +91,15 @@ const showGroup = i => {
 // it stops at is loaded, not every one on the way.
 const SHOW_SETTLE = 150;
 
+let loadingTimer = 0;
+function showLoading(on) {
+  clearTimeout(loadingTimer);
+  if (on) loadingTimer = setTimeout(() => { $('#showLoading').hidden = false; }, 600); else $('#showLoading').hidden = true;
+}
+
 // Takes the current post off the stage and ends its download.
 function clearStage() {
+  showLoading(false);
   for (const n of $('#showStage').children) {
     if (n.tagName === 'VIDEO') { reportPlayback(n); n.pause(); n.removeAttribute('src'); n.load(); } else n.removeAttribute('src');
   }
@@ -142,10 +151,10 @@ function loadPost(i) {
     for (const name of ['loadeddata', 'playing', 'waiting', 'stalled', 'pause', 'seeking', 'ended', 'error']) {
       node.addEventListener(name, () => node.showLog.ev.push(`${name}@${node.currentTime.toFixed(2)}/${((performance.now() - node.showLog.t0) / 1000).toFixed(2)}s`));
     }
-    // "Loading …" while it loads or waits.
-    $('#showLoading').hidden = false;
-    for (const name of ['playing', 'loadeddata', 'pause']) node.addEventListener(name, () => { $('#showLoading').hidden = true; });
-    node.addEventListener('waiting', () => { $('#showLoading').hidden = false; });
+    // "Loading …" while it loads or waits, but not for a moment's wait: that would flicker.
+    showLoading(true);
+    for (const name of ['playing', 'loadeddata', 'pause']) node.addEventListener(name, () => showLoading(false));
+    node.addEventListener('waiting', () => showLoading(true));
     node.addEventListener('ended', () => { if (show.list[show.i] === x) showAt(show.i + 1); });
     node.addEventListener('error', () => { if (show.list[show.i] === x) toast(`${x.item.file} can't be played`); });
     show.ready = true;
@@ -156,7 +165,6 @@ function loadPost(i) {
       if (show.paused || show.held) node.pausedByShow = true; else node.play().catch(() => {});
     }).catch(err => { if (show.list[show.i] === x) toast(`${x.item.file}: ${err.message}`); });
   } else {
-    $('#showLoading').hidden = true;
     node = el('img', { alt: x.item.text || x.item.caption || '' });
     // Its time runs from when it can be seen, not from when it was asked for.
     const seen = () => { if (node.isConnected) show.ready = true; };

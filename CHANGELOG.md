@@ -14,6 +14,8 @@ listed by date rather than by version number. The project started in October 202
   wants are not made.
 - Show the journey: after a pause, the videos that followed never started ("Loading the video …"
   stayed). Going to another post now plays it, and a pause is shown as "Paused".
+- Show the journey: videos without a sound track (from the drone) stalled again and again on a TV;
+  they now play with a silent one, the pictures unchanged. "Loading the video …" no longer flickers.
 
 ## 2026-12-21
 

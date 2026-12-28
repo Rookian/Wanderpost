@@ -600,6 +600,37 @@ async function makePreview(file) {
   try { return await job; } finally { previewJobs.delete(out); }
 }
 
+// ---------- Show the journey: videos without a sound track ----------
+// A drone's videos have no sound track. Chrome then stops the whole playback ("waiting")
+// each time a picture is late, e.g. 60 frames per second on a TV that takes 30; with a sound
+// track it goes on and only leaves the late picture out. So for the show such a video gets a
+// silent track. The pictures are copied as they are, not encoded again; the file sent to
+// WhatsApp isn't touched. Kept with the previews.
+const silenceJobs = new Map();
+
+async function withSound(file) {
+  const ffmpeg = tool('ffmpeg'), ffprobe = tool('ffprobe');
+  if (!ffmpeg || !ffprobe) return file;
+  const st = await fsp.stat(file);
+  const hash = crypto.createHash('sha1').update(`silence|${file}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 16);
+  const out = path.join(PREVIEW_DIR, `sound-${hash}.mp4`), has = path.join(PREVIEW_DIR, `sound-${hash}.has`);
+  if (fs.existsSync(out)) return out;
+  if (fs.existsSync(has)) return file;
+  if (silenceJobs.has(out)) return silenceJobs.get(out);
+  const job = (async () => {
+    await fsp.mkdir(PREVIEW_DIR, { recursive: true });
+    const sound = await run(ffprobe, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', file]);
+    if (String(sound).trim()) { await fsp.writeFile(has, ''); return file; }
+    const tmp = out + '.part.mp4';
+    await run(ffmpeg, ['-y', '-v', 'error', '-i', file, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo',
+      '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '32k', '-shortest', '-movflags', '+faststart', tmp]);
+    await fsp.rename(tmp, out);
+    return out;
+  })().catch(err => { logOnce('silent track not added', err); return file; });
+  silenceJobs.set(out, job);
+  try { return await job; } finally { silenceJobs.delete(out); }
+}
+
 // One frame of a video as a small JPEG, for the posts gallery. Cached like previews.
 const thumbJobs = new Map();
 
@@ -2742,7 +2773,8 @@ const server = http.createServer(async (req, res) => {
       const dir = releaseDir(q.get('release'), q.get('part'));
       const file = path.join(dir, name);
       if (!fs.existsSync(file)) throw Object.assign(new Error('File not found'), { code: 404 });
-      return await serveFile(req, res, file, MIME[path.extname(file).toLowerCase()]);
+      const play = q.get('sound') === '1' && mediaType(file) === 'video' ? await withSound(file) : file;
+      return await serveFile(req, res, play, MIME[path.extname(play).toLowerCase()]);
     }
     // /daymap?w=480&h=600&p=lat,lon|lat,lon|… -> PNG (scale 2, so 960×1200 pixels)
     if (url.pathname === '/daymap' && req.method === 'GET') {
