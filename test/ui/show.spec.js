@@ -164,3 +164,41 @@ test('show: skipped posts are cancelled and never come back', async ({ page, app
   await page.keyboard.press('Escape');
   await expect.poll(() => asked.filter(k => k !== 24 && !cancelled.includes(k))).toEqual([]);
 });
+
+// Paused, then on to another post: it plays. Paused while a video is still loading: it
+// starts once playing goes on, and "Loading" doesn't stay (it used to hang there forever).
+test('show: a pause never keeps later videos from playing', async ({ page, app }) => {
+  await makeRelease(app);
+  await page.route('**/a-video?*', async route => {
+    if (route.request().url().includes('slow')) await new Promise(r => setTimeout(r, 800));
+    await route.fulfill({ path: path.join(app.trip, 'VID_20260310_152000.mp4'), contentType: 'video/mp4' }).catch(() => {});
+  });
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'Show the journey' }).click();
+  await page.evaluate(() => {
+    const x = show.list[0];
+    show.muted = true;
+    show.list = ['a', 'b', 'slow'].map(k => ({ ...x, src: `/a-video?${k}`, item: { ...x.item, caption: '', type: 'video' } }));
+    showAt(0);
+  });
+  const at = () => page.locator('#showStage video').evaluate(v => v.currentTime);
+  await expect.poll(at).toBeGreaterThan(0.1);
+  await page.keyboard.press(' ');
+  await expect(page.locator('#showPaused')).toBeVisible();
+  await page.waitForTimeout(200);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#showCount')).toHaveText('2 / 3');
+  await expect(page.locator('#showPaused')).toBeHidden();
+  await expect.poll(at).toBeGreaterThan(0.1);
+  await expect(page.locator('#showLoading')).toBeHidden();
+
+  await page.evaluate(() => { for (const b of show.blobs.values()) b.abort.abort(); show.blobs.clear(); });
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#showCount')).toHaveText('3 / 3');
+  await page.keyboard.press(' ');
+  await expect.poll(() => page.locator('#showStage video').evaluate(v => v.readyState)).toBeGreaterThan(1);
+  await expect(page.locator('#showLoading')).toBeHidden();
+  expect(await at()).toBe(0);
+  await page.keyboard.press(' ');
+  await expect.poll(at).toBeGreaterThan(0.1);
+});

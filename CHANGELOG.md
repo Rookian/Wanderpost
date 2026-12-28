@@ -12,6 +12,8 @@ listed by date rather than by version number. The project started in October 202
 - Show the journey: skipping posts cancels their downloads, and skipping quickly loads only the
   post it stops at. A photo's time starts when it can be seen. Thumbnails the page no longer
   wants are not made.
+- Show the journey: after a pause, the videos that followed never started ("Loading the video …"
+  stayed). Going to another post now plays it, and a pause is shown as "Paused".
 
 ## 2026-12-21
 

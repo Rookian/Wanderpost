@@ -1015,7 +1015,7 @@ img.thumb-failed { background: #2b3f3e; }
 #showCaption { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 2; max-width: min(720px, 90vw);
   padding: 10px 16px; border-radius: 12px; background: rgba(0, 0, 0, .55); text-align: center; white-space: pre-wrap; font-size: 18px; line-height: 1.4; pointer-events: none; }
 #showHint { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 13px; opacity: .45; pointer-events: none; }
-#showLoading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; padding: 10px 16px;
+#showLoading, #showPaused { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; padding: 10px 16px;
   border-radius: 12px; background: rgba(0, 0, 0, .55); font-size: 15px; pointer-events: none; }
 /* While the show runs, the views behind it are hidden, so they load nothing (show.js) */
 body.showing > main, body.showing > header, body.showing > footer { display: none !important; }

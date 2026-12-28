@@ -118,6 +118,8 @@ function showAt(i) {
   show.i = i;
   show.elapsed = 0;
   show.ready = false;
+  // Going to another post plays it, also after a pause.
+  show.paused = show.held = false;
   clearStage();
   dropShowLoads(new Set(show.list.slice(Math.max(0, i - 1), i + 5).map(n => n.src)));
   showInfo(i);
@@ -142,7 +144,7 @@ function loadPost(i) {
     }
     // "Loading …" while it loads or waits.
     $('#showLoading').hidden = false;
-    node.addEventListener('playing', () => { $('#showLoading').hidden = true; });
+    for (const name of ['playing', 'loadeddata', 'pause']) node.addEventListener(name, () => { $('#showLoading').hidden = true; });
     node.addEventListener('waiting', () => { $('#showLoading').hidden = false; });
     node.addEventListener('ended', () => { if (show.list[show.i] === x) showAt(show.i + 1); });
     node.addEventListener('error', () => { if (show.list[show.i] === x) toast(`${x.item.file} can't be played`); });
@@ -150,7 +152,8 @@ function loadPost(i) {
     showVideoUrl(x.src).then(url => {
       if (show.list[show.i] !== x || !node.isConnected) return;
       node.src = url;
-      if (!show.paused && !show.held) node.play().catch(() => {});
+      // Paused while it loaded: showTick starts it when playing goes on.
+      if (show.paused || show.held) node.pausedByShow = true; else node.play().catch(() => {});
     }).catch(err => { if (show.list[show.i] === x) toast(`${x.item.file}: ${err.message}`); });
   } else {
     $('#showLoading').hidden = true;
@@ -257,6 +260,7 @@ function showPauseButton() {
   $('#showPause').replaceChildren(show.paused ? '▶' : '❚❚');
   $('#showPause').title = show.paused ? 'Play (Space)' : 'Pause (Space)';
   $('#showMute').replaceChildren(show.muted ? '🔇' : '🔊');
+  $('#showPaused').hidden = !show.paused;
 }
 function toggleShowPause() { show.paused = !show.paused; showPauseButton(); }
 function toggleShowMute() {
@@ -284,6 +288,8 @@ function initShow() {
   stage.addEventListener('pointerdown', ev => {
     if (ev.button !== 0) return;
     down = { t: performance.now(), x: ev.clientX };
+    // Let go anywhere, also outside: otherwise the hold would never end.
+    try { stage.setPointerCapture(ev.pointerId); } catch { /* a pointer already gone */ }
     clearTimeout(holdTimer);
     holdTimer = setTimeout(() => { show.held = true; }, 250);
   });
