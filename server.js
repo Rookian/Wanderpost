@@ -618,16 +618,21 @@ async function thumbSlot(fn) {
 }
 
 // A small JPEG for the gallery: a video frame at t seconds, or a photo scaled down.
-async function makeThumb(file, t) {
+// res: the answer it is for. When everyone who asked has gone (the page let the picture
+// go), a thumbnail still waiting its turn is not made.
+async function makeThumb(file, t, res) {
   const st = await fsp.stat(file);
   const at = Math.max(0, Math.round((Number(t) || 0) * 10) / 10);
   const hash = crypto.createHash('sha1').update(`${file}|${st.size}|${st.mtimeMs}|${at}`).digest('hex').slice(0, 16);
   const out = path.join(PREVIEW_DIR, `thumb-${hash}.jpg`);
   if (fs.existsSync(out)) return out;
-  if (thumbJobs.has(out)) return thumbJobs.get(out);
+  if (thumbJobs.has(out)) { thumbJobs.get(out).askers.push(res); return thumbJobs.get(out).done; }
   const ffmpeg = tool('ffmpeg');
   if (!ffmpeg) throw new Error('ffmpeg is not installed');
-  const job = thumbSlot(async () => {
+  const job = { askers: [res] };
+  const forget = () => { if (thumbJobs.get(out) === job) thumbJobs.delete(out); };
+  job.done = thumbSlot(async () => {
+    if (job.askers.every(r => r && r.destroyed)) { forget(); throw new Error('No longer wanted'); }
     await fsp.mkdir(PREVIEW_DIR, { recursive: true });
     const tmp = out + '.part.jpg';
     const frame = seek => run(ffmpeg, ['-y', '-v', 'error', ...seek, '-i', file, '-frames:v', '1',
@@ -639,7 +644,7 @@ async function makeThumb(file, t) {
     return out;
   });
   thumbJobs.set(out, job);
-  try { return await job; } finally { thumbJobs.delete(out); }
+  try { return await job.done; } finally { forget(); }
 }
 
 // ---------- animal identification ----------
@@ -2754,7 +2759,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/thumb' && (req.method === 'GET' || req.method === 'HEAD')) {
       const file = fileInFolder(url.searchParams.get('name'));
-      return await serveFile(req, res, await makeThumb(file, url.searchParams.get('t')), 'image/jpeg');
+      return await serveFile(req, res, await makeThumb(file, url.searchParams.get('t'), res), 'image/jpeg');
     }
     if (url.pathname === '/media' && (req.method === 'GET' || req.method === 'HEAD')) {
       const file = fileInFolder(url.searchParams.get('name'));

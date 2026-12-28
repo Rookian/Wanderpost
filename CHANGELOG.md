@@ -9,6 +9,9 @@ listed by date rather than by version number. The project started in October 202
 ### Fixed
 - Show the journey: while it runs, the page behind it no longer loads thumbnails and photos,
   which kept videos waiting.
+- Show the journey: skipping posts cancels their downloads, and skipping quickly loads only the
+  post it stops at. A photo's time starts when it can be seen. Thumbnails the page no longer
+  wants are not made.
 
 ## 2026-12-21
 

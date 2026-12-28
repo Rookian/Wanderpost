@@ -1,5 +1,5 @@
 'use strict';
-/* global SHOW_SECONDS, show, renderGroupHeader */
+/* global SHOW_SECONDS, show, showAt, renderGroupHeader */
 // Show the journey: every sent post full screen, one after the other, like WhatsApp Status.
 const fs = require('fs');
 const path = require('path');
@@ -126,4 +126,41 @@ test('show: the page behind loads nothing while the show runs', async ({ page, a
   await page.keyboard.press('Escape');
   await expect(page.locator('#slow')).toHaveAttribute('src', '/never-loads.jpg');
   await expect(page.locator('#postsView')).toBeVisible();
+});
+
+// Skipping quickly: the downloads of the posts skipped are cancelled or never started, and
+// only the post it stops at is on the stage. Its time starts when it can be seen.
+test('show: skipped posts are cancelled and never come back', async ({ page, app }) => {
+  await makeRelease(app);
+  const asked = [], cancelled = [];
+  const n = url => Number(new URL(url).searchParams.get('n'));
+  const waiting = new Map();
+  await page.route('**/slow-post?*', route => { asked.push(n(route.request().url())); waiting.set(n(route.request().url()), route); });
+  page.on('requestfailed', r => { if (r.url().includes('/slow-post')) cancelled.push(n(r.url())); });
+  await page.goto(app.url);
+  await page.getByRole('button', { name: 'Show the journey' }).click();
+  // Thirty posts whose answers don't come, every third a video.
+  await page.evaluate(() => {
+    const x = show.list[0];
+    SHOW_SECONDS.image = 1;
+    show.list = Array.from({ length: 30 }, (_, k) => ({ ...x, src: `/slow-post?n=${k}`, item: { ...x.item, caption: '', type: k % 3 === 2 ? 'video' : 'image' } }));
+    showAt(0);
+  });
+  await expect.poll(() => asked.length).toBeGreaterThan(1);
+  await page.evaluate(() => { for (let k = 1; k <= 24; k++) showAt(k); });
+  await expect.poll(() => asked.includes(24)).toBe(true);
+  // Nothing in between was asked for, and what was on its way before is cancelled.
+  expect(asked.filter(k => k > 5 && k < 24)).toEqual([]);
+  const before = asked.filter(k => k <= 5);
+  await expect.poll(() => before.filter(k => !cancelled.includes(k))).toEqual([]);
+  await expect(page.locator('#showStage > *')).toHaveCount(1);
+  await expect(page.locator('#showStage img')).toHaveAttribute('src', '/slow-post?n=24');
+  // Not seen yet: it stays, although its second is over.
+  await page.waitForTimeout(1500);
+  await expect(page.locator('#showCount')).toHaveText('25 / 30');
+  await waiting.get(24).fulfill({ path: path.join(app.trip, FILES[0]) });
+  await expect(page.locator('#showCount')).toHaveText('26 / 30', { timeout: 4000 });
+  // The end of the show cancels the rest.
+  await page.keyboard.press('Escape');
+  await expect.poll(() => asked.filter(k => k !== 24 && !cancelled.includes(k))).toEqual([]);
 });

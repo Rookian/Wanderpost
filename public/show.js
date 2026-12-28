@@ -6,7 +6,7 @@
 // hold the mouse to pause, Space pauses too; ↑/↓ jump between releases; Esc ends it.
 
 const SHOW_SECONDS = { image: 5, text: 6 }; // how long a photo or a text post stays (WhatsApp: about 5 s)
-const show = { blobs: new Map(), list: [], i: 0, paused: false, held: false, elapsed: 0, last: 0, raf: 0, ownsFullscreen: false, muted: false };
+const show = { blobs: new Map(), ahead: new Map(), movedAt: -Infinity, settle: 0, ready: false, list: [], i: 0, paused: false, held: false, elapsed: 0, last: 0, raf: 0, ownsFullscreen: false, muted: false };
 
 // Every sent post: { item, r, p, src, day }, in the order of the releases and their parts.
 function sentPostsInOrder() {
@@ -45,11 +45,9 @@ function openShow(r = null, p = null) {
 
 function closeShow() {
   cancelAnimationFrame(show.raf);
-  const v = $('#showStage video');
-  if (v) { reportPlayback(v); v.pause(); v.removeAttribute('src'); v.load(); }
-  $('#showStage').replaceChildren();
-  for (const p of show.blobs.values()) p.then(u => URL.revokeObjectURL(u)).catch(() => {});
-  show.blobs.clear();
+  clearTimeout(show.settle);
+  clearStage();
+  dropShowLoads();
   if ($('#showDlg').open) $('#showDlg').close();
   if (show.ownsFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   show.ownsFullscreen = false;
@@ -87,14 +85,51 @@ const showGroup = i => {
   return [a, b];
 };
 
+// Skipping quickly (posts less than this many ms apart) only moves the counter; the post
+// it stops at is loaded, not every one on the way.
+const SHOW_SETTLE = 150;
+
+// Takes the current post off the stage and ends its download.
+function clearStage() {
+  for (const n of $('#showStage').children) {
+    if (n.tagName === 'VIDEO') { reportPlayback(n); n.pause(); n.removeAttribute('src'); n.load(); } else n.removeAttribute('src');
+  }
+  $('#showStage').replaceChildren();
+}
+
+// Cancels the downloads of (and frees) every post not in keep, a set of addresses.
+function dropShowLoads(keep = new Set()) {
+  for (const [src, b] of show.blobs) {
+    if (keep.has(src)) continue;
+    show.blobs.delete(src);
+    b.abort.abort();
+    b.url.then(u => URL.revokeObjectURL(u)).catch(() => {});
+  }
+  for (const [src, img] of show.ahead) {
+    if (keep.has(src)) continue;
+    show.ahead.delete(src);
+    img.removeAttribute('src');
+  }
+}
+
 function showAt(i) {
   if (i < 0) i = 0;
   if (i >= show.list.length) { closeShow(); return; }
   show.i = i;
   show.elapsed = 0;
-  const x = show.list[i], stage = $('#showStage');
-  const old = stage.querySelector('video');
-  if (old) { reportPlayback(old); old.pause(); old.removeAttribute('src'); old.load(); }
+  show.ready = false;
+  clearStage();
+  dropShowLoads(new Set(show.list.slice(Math.max(0, i - 1), i + 5).map(n => n.src)));
+  showInfo(i);
+  clearTimeout(show.settle);
+  const now = performance.now(), fast = now - show.movedAt < SHOW_SETTLE;
+  show.movedAt = now;
+  if (fast) show.settle = setTimeout(() => loadPost(i), SHOW_SETTLE); else loadPost(i);
+}
+
+// Loads post i onto the stage, then the ones after it.
+function loadPost(i) {
+  const x = show.list[i];
   let node;
   if (x.item.type === 'video') {
     // The whole video is loaded first and plays from memory, so nothing on the way
@@ -111,6 +146,7 @@ function showAt(i) {
     node.addEventListener('waiting', () => { $('#showLoading').hidden = false; });
     node.addEventListener('ended', () => { if (show.list[show.i] === x) showAt(show.i + 1); });
     node.addEventListener('error', () => { if (show.list[show.i] === x) toast(`${x.item.file} can't be played`); });
+    show.ready = true;
     showVideoUrl(x.src).then(url => {
       if (show.list[show.i] !== x || !node.isConnected) return;
       node.src = url;
@@ -118,9 +154,37 @@ function showAt(i) {
     }).catch(err => { if (show.list[show.i] === x) toast(`${x.item.file}: ${err.message}`); });
   } else {
     $('#showLoading').hidden = true;
-    node = el('img', { src: x.src, alt: x.item.text || x.item.caption || '' });
+    node = el('img', { alt: x.item.text || x.item.caption || '' });
+    // Its time runs from when it can be seen, not from when it was asked for.
+    const seen = () => { if (node.isConnected) show.ready = true; };
+    node.addEventListener('load', seen);
+    node.addEventListener('error', seen);
+    node.src = x.src;
   }
-  stage.replaceChildren(node);
+  $('#showStage').replaceChildren(node);
+  loadAhead(i);
+}
+
+// The next picture and the next two videos are loaded already, so they show at once
+// (after the current video, so they don't hold it up).
+function loadAhead(i) {
+  const x = show.list[i];
+  const ahead = () => {
+    if (show.i !== i || !$('#showDlg').open) return;
+    const next = show.list[i + 1];
+    if (next && next.item.type !== 'video' && !show.ahead.has(next.src)) {
+      const img = new Image();
+      img.src = next.src;
+      show.ahead.set(next.src, img);
+    }
+    show.list.slice(i + 1, i + 5).filter(n => n.item.type === 'video').slice(0, 2).forEach(n => showVideoUrl(n.src).catch(() => {}));
+  };
+  if (x.item.type === 'video') showVideoUrl(x.src).then(ahead, ahead); else ahead();
+}
+
+// Caption, title, count and bars of post i.
+function showInfo(i) {
+  const x = show.list[i];
   // The caption as WhatsApp shows it, under the picture.
   const cap = (x.item.caption || '').trim();
   $('#showCaption').textContent = cap;
@@ -131,31 +195,22 @@ function showAt(i) {
   $('#showCount').textContent = `${i + 1} / ${show.list.length}`;
   $('#showBars').replaceChildren(...Array.from({ length: b - a + 1 }, (_, k) =>
     el('span', { class: a + k < i ? 'done' : '' }, el('i'))));
-  // The next picture is loaded already, so it shows at once.
-  const next = show.list[i + 1];
-  if (next && next.item.type !== 'video') new Image().src = next.src;
-  // The next two videos are loaded already, so they play at once;
-  // videos further away are let go.
-  const near = new Set(show.list.slice(Math.max(0, i - 1), i + 5).map(n => n.src));
-  for (const [src, p] of show.blobs) {
-    if (!near.has(src)) { show.blobs.delete(src); p.then(u => URL.revokeObjectURL(u)).catch(() => {}); }
-  }
-  // (after the current one is loaded, so they don't hold it up)
-  const ahead = () => show.list.slice(i + 1, i + 5).filter(n => n.item.type === 'video').slice(0, 2).forEach(n => showVideoUrl(n.src).catch(() => {}));
-  if (x.item.type === 'video') showVideoUrl(x.src).then(ahead, ahead); else ahead();
   showPauseButton();
 }
 
 // A video as an object URL of the whole file in memory (loaded once while near).
 function showVideoUrl(src) {
   if (!show.blobs.has(src)) {
-    show.blobs.set(src, fetch(src, { priority: 'high' }).then(res => {
+    const abort = new AbortController();
+    const url = fetch(src, { priority: 'high', signal: abort.signal }).then(res => {
       if (!res.ok) throw new Error(`could not load (${res.status})`);
       return res.blob();
-    }).then(b => URL.createObjectURL(b)));
-    show.blobs.get(src).catch(() => show.blobs.delete(src));
+    }).then(b => URL.createObjectURL(b));
+    const entry = { url, abort };
+    show.blobs.set(src, entry);
+    url.catch(() => { if (show.blobs.get(src) === entry) show.blobs.delete(src); });
   }
-  return show.blobs.get(src);
+  return show.blobs.get(src).url;
 }
 
 // How a video played (events, dropped frames), into show-playback.log next to Wanderpost,
@@ -187,7 +242,7 @@ function showTick(now) {
         frac = v.duration ? v.currentTime / v.duration : 0;
       }
     } else {
-      if (!show.paused && !show.held) show.elapsed += dt;
+      if (!show.paused && !show.held && show.ready) show.elapsed += dt;
       const total = (SHOW_SECONDS[x.item.type] || SHOW_SECONDS.image) * 1000;
       frac = show.elapsed / total;
       if (frac >= 1) { showAt(show.i + 1); frac = 0; }
