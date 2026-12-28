@@ -31,6 +31,7 @@ function openShow(r = null, p = null) {
   show.list = list;
   const at = list.findIndex(x => (!r || x.r === r) && (!p || x.p === p));
   show.paused = show.held = false;
+  holdBackgroundLoads(true);
   $('#showDlg').showModal();
   show.ownsFullscreen = false;
   if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
@@ -52,6 +53,29 @@ function closeShow() {
   if ($('#showDlg').open) $('#showDlg').close();
   if (show.ownsFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   show.ownsFullscreen = false;
+  holdBackgroundLoads(false);
+}
+
+// While the show runs, the page behind it loads nothing: the browser fetches at most six
+// files at a time from Wanderpost, and hundreds of thumbnails and full-size photos still
+// on their way kept the show's video waiting ("Loading the video …") or starved it while
+// playing (it stopped every few frames). Pictures not loaded yet are let go and come back
+// when the show ends; the views are hidden, so no new ones start.
+function holdBackgroundLoads(on) {
+  // Where the views were scrolled to, as hiding them can lose it.
+  if (on) show.scrolls = [...document.querySelectorAll('main, main *')].filter(e => e.scrollTop > 0).map(e => [e, e.scrollTop]);
+  document.body.classList.toggle('showing', on);
+  if (!on) for (const [e, top] of show.scrolls || []) e.scrollTop = top;
+  for (const img of document.querySelectorAll(on ? 'img:not(#showDlg img)' : 'img[data-held-src]')) {
+    if (on) {
+      if (img.complete || !img.getAttribute('src')) continue;
+      img.dataset.heldSrc = img.getAttribute('src');
+      img.removeAttribute('src');
+    } else {
+      img.setAttribute('src', img.dataset.heldSrc);
+      delete img.dataset.heldSrc;
+    }
+  }
 }
 
 // The posts of the release the current one belongs to (the bars at the top).
@@ -116,14 +140,16 @@ function showAt(i) {
   for (const [src, p] of show.blobs) {
     if (!near.has(src)) { show.blobs.delete(src); p.then(u => URL.revokeObjectURL(u)).catch(() => {}); }
   }
-  show.list.slice(i + 1, i + 5).filter(n => n.item.type === 'video').slice(0, 2).forEach(n => showVideoUrl(n.src).catch(() => {}));
+  // (after the current one is loaded, so they don't hold it up)
+  const ahead = () => show.list.slice(i + 1, i + 5).filter(n => n.item.type === 'video').slice(0, 2).forEach(n => showVideoUrl(n.src).catch(() => {}));
+  if (x.item.type === 'video') showVideoUrl(x.src).then(ahead, ahead); else ahead();
   showPauseButton();
 }
 
 // A video as an object URL of the whole file in memory (loaded once while near).
 function showVideoUrl(src) {
   if (!show.blobs.has(src)) {
-    show.blobs.set(src, fetch(src).then(res => {
+    show.blobs.set(src, fetch(src, { priority: 'high' }).then(res => {
       if (!res.ok) throw new Error(`could not load (${res.status})`);
       return res.blob();
     }).then(b => URL.createObjectURL(b)));

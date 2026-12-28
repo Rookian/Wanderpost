@@ -110,3 +110,20 @@ test('show: a video plays from memory, and how it played is reported', async ({ 
   expect(logs[0].file).toBe('01_VID_20260310_152000.mp4');
   expect(logs[0].events.some(e => e.startsWith('playing@'))).toBe(true);
 });
+
+// While the show runs, the page behind it loads nothing (the browser fetches at most six
+// files at a time): pictures still on their way wait, and come back when it ends.
+test('show: the page behind loads nothing while the show runs', async ({ page, app }) => {
+  await makeRelease(app);
+  await page.goto(app.url);
+  // A picture of the page that hasn't loaded yet (its answer never comes).
+  await page.route('**/never-loads.jpg', () => {});
+  await page.evaluate(() => { const i = document.createElement('img'); i.id = 'slow'; i.src = '/never-loads.jpg'; document.querySelector('#postsView').append(i); });
+  await page.getByRole('button', { name: 'Show the journey' }).click();
+  await expect(page.locator('#showDlg')).toBeVisible();
+  await expect(page.locator('#slow')).not.toHaveAttribute('src', /.+/);
+  await expect(page.locator('#postsView')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#slow')).toHaveAttribute('src', '/never-loads.jpg');
+  await expect(page.locator('#postsView')).toBeVisible();
+});

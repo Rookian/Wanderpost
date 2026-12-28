@@ -288,8 +288,8 @@ starts there. Photos and text posts stay 5–6 seconds, videos play to their end
 one before; hold the mouse or press Space to pause; ↑ ↓ jump to the release before or after;
 Esc ends the show. The bars at the top are the posts of the release you're in.
 Videos play exactly as they were sent, loaded whole beforehand (the next two ahead).
-If they stop on a TV over HDMI, try with the sound off (M): the TV's sound over HDMI can
-hold up the playback. How each video played goes into show-playback.log.
+While the show runs, the page behind it loads nothing.
+How each video played goes into show-playback.log.
 
 ## Export sent scenes in original quality
 

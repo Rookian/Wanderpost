@@ -1017,3 +1017,5 @@ img.thumb-failed { background: #2b3f3e; }
 #showHint { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: 13px; opacity: .45; pointer-events: none; }
 #showLoading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; padding: 10px 16px;
   border-radius: 12px; background: rgba(0, 0, 0, .55); font-size: 15px; pointer-events: none; }
+/* While the show runs, the views behind it are hidden, so they load nothing (show.js) */
+body.showing > main, body.showing > header, body.showing > footer { display: none !important; }
